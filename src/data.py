@@ -36,6 +36,8 @@ class Splits:
     test_is_cold: np.ndarray          # True kalau target sampel itu item cold
     cold_mask: np.ndarray             # bool [n_items]
     item_train_freq: np.ndarray       # int [n_items], kemunculan di train
+    idx2item: list                    # indeks model -> video_id asli, indeks 0 = PAD
+    test_users: list                  # user_id tiap baris test, sejajar test_inputs
     stats: dict
 
 
@@ -116,7 +118,7 @@ def build_splits(cfg=data_cfg, max_len: int = 64) -> Splits:
     # Input test = seluruh riwayat sebelum interaksi terakhir, yaitu periode
     # train ditambah awal periode test.
     test_by_user = test_df.groupby("user_id")["item_id"].apply(list)
-    test_inputs, test_targets, test_is_cold = [], [], []
+    test_inputs, test_targets, test_is_cold, test_users = [], [], [], []
     for user, items in test_by_user.items():
         history = train_by_user.get(user)
         if history is None or len(history) == 0:
@@ -128,6 +130,7 @@ def build_splits(cfg=data_cfg, max_len: int = 64) -> Splits:
         test_inputs.append(full_input)
         test_targets.append(item2idx[items[-1]])
         test_is_cold.append(items[-1] in cold_items)
+        test_users.append(user)
 
     if not test_inputs:
         raise SystemExit("Data test kosong. Naikkan n_users atau turunkan test_quantile.")
@@ -157,6 +160,10 @@ def build_splits(cfg=data_cfg, max_len: int = 64) -> Splits:
         test_is_cold=np.array(test_is_cold, dtype=bool),
         cold_mask=cold_mask,
         item_train_freq=item_train_freq,
+        # Indeks model dipetakan balik ke video_id supaya hasil rekomendasi bisa
+        # ditelusuri ke video aslinya, bukan cuma berupa angka.
+        idx2item=[None] + vocab,
+        test_users=test_users,
         stats=stats,
     )
 
