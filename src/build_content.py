@@ -1,9 +1,8 @@
-"""Langkah 2 - bangun embedding konten per video dari course.json.
+"""Embedding konten per video, dibangun dari course.json.
 
-Pipeline mengikuti paper Bagian 4.1.3:
-    teks -> encoder E5 -> standardisasi per-komponen -> PCA ke 128 dim -> L2-normalize
-
-Teks MOOCCubeX berbahasa Mandarin, jadi dipakai multilingual-E5, bukan E5 biasa.
+Urutannya mengikuti paper Bagian 4.1.3: teks -> encoder E5 -> standardisasi
+per-komponen -> PCA ke 128 dimensi -> L2-normalize. Teks MOOCCubeX berbahasa
+Mandarin, jadi yang dipakai multilingual-E5, bukan E5 biasa.
 
 Format satu baris course.json:
     {"id": "C_584313", "name": "...", "field": ["..."], "about": "...",
@@ -83,13 +82,12 @@ def build_texts(course_path: Path, keep_items: set[str] | None):
 
                 chapter = (res.get("chapter") or "").strip()
                 title = clean_titles(res.get("titles"))
-                # Urutan field PENTING. Deskripsi course (`about`) identik untuk
-                # semua video dalam satu course dan bisa sampai 600+ karakter.
-                # Kalau ditaruh di depan, judul video yang justru membedakan antar
-                # item akan terpotong oleh batas token - hasilnya 45% item punya
-                # kembaran dengan cosine similarity > 0,99 dan sinyal kontennya mati.
-                # Jadi: info spesifik video dulu, konteks course menyusul, dan
-                # `about` dipotong supaya tidak menenggelamkan sisanya.
+                # Urutan fieldnya menentukan. Deskripsi course (`about`) sama
+                # untuk semua video dalam satu course dan bisa 600+ karakter,
+                # jadi kalau ditaruh di depan, judul video yang justru
+                # membedakan antar item ikut terpotong batas token. Waktu
+                # dicoba begitu, 45% item punya kembaran dengan cosine
+                # similarity di atas 0,99 dan sinyal kontennya praktis mati.
                 about_short = about[:MAX_ABOUT_CHARS]
                 # Prefix "passage: " adalah format wajib E5 untuk sisi dokumen.
                 texts[vid] = (
@@ -114,7 +112,7 @@ def encode(texts: list[str], cfg, device: str) -> np.ndarray:
                         truncation=True, return_tensors="pt").to(device)
         out = model(**enc).last_hidden_state
 
-        # Average pooling bermasking - prosedur pooling resmi E5.
+        # Average pooling bermasking, prosedur pooling resmi E5.
         mask = enc["attention_mask"].unsqueeze(-1).bool()
         pooled = out.masked_fill(~mask, 0.0).sum(1) / enc["attention_mask"].sum(1, keepdim=True)
         vectors.append(F.normalize(pooled, dim=-1).float().cpu().numpy())
@@ -128,7 +126,7 @@ def encode(texts: list[str], cfg, device: str) -> np.ndarray:
 
 
 def reduce_dim(raw: np.ndarray, target_dim: int) -> np.ndarray:
-    """Standardisasi per-komponen -> PCA -> L2-normalize (paper 4.1.3)."""
+    """Standardisasi per-komponen, PCA, lalu L2-normalize (paper 4.1.3)."""
     if raw.shape[0] <= target_dim:
         raise SystemExit(
             f"Jumlah item ({raw.shape[0]}) harus lebih besar dari target_dim ({target_dim}).")

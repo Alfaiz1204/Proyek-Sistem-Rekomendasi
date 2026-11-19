@@ -1,14 +1,14 @@
-"""Langkah 1 - ubah user-video.json (3,18 GB, JSON Lines) jadi tabel interaksi.
+"""Ubah user-video.json (3,18 GB, JSON Lines) jadi tabel interaksi.
 
-Format satu baris di file sumber:
+Format satu baris di berkas sumber:
     {"seq": [{"video_id": "V_1", "segment": [{"local_start_time": 1588431144, ...}, ...]}, ...],
      "user_id": "U_112"}
 
-File tidak muat di RAM, jadi diproses streaming per baris. User dipilih dengan
-reservoir sampling supaya sampelnya acak seragam tanpa perlu tahu jumlah baris
-di muka dan tanpa dua kali baca file.
+Berkasnya tidak muat di RAM, jadi dibaca streaming. Reservoir sampling dipakai
+supaya sampel usernya seragam tanpa perlu tahu jumlah baris di muka dan tanpa
+membaca berkas sebesar itu dua kali.
 
-Output:
+Luaran:
     data/processed/interactions.parquet   kolom: user_id, item_id, ts
     data/interim/item_ids.json            daftar video yang muncul di sampel
 """
@@ -40,15 +40,23 @@ def load_allowed_items(path: Path) -> set:
     return allowed
 
 
-def parse_line(line: str, allowed: set | None = None):
+def parse_line(line: str, allowed: set | None = None, min_watch: float = 0.0):
     """Ambil (user_id, [(video_id, ts), ...]) dari satu baris JSONL.
 
     Satu video bisa ditonton dalam beberapa segmen; waktu tonton paling awal
     dipakai sebagai timestamp interaksi.
 
-    `allowed` menyaring video yang tidak punya metadata konten. Penyaringan
-    HARUS dilakukan di sini, sebelum sampling user - kalau disaring belakangan,
-    sebagian besar sequence jadi bolong dan datanya rontok.
+    `allowed` menyaring video yang tidak punya metadata konten, dan penyaringan
+    itu memang harus terjadi di sini, sebelum user disampel. Kalau disaring
+    belakangan, sebagian besar sequence jadi bolong.
+
+    `min_watch` membuang interaksi yang terlalu pendek untuk disebut menonton.
+    Durasinya dijumlahkan dari start_point/end_point tiap segmen, jadi yang
+    diukur adalah berapa detik materi yang benar-benar dilalui. Tanpa ambang
+    ini, median tontonan di MOOCCubeX hanya 5 detik dan 82% interaksi di bawah
+    10 detik - sebagian besar "interaksi" sebenarnya klik yang langsung
+    ditinggalkan. Paper menyaring hal yang sama di datasetnya (Zvuk >60 detik,
+    Beauty rating >= 4, Bagian 4.1.1).
     """
     try:
         rec = json.loads(line)
@@ -63,20 +71,26 @@ def parse_line(line: str, allowed: set | None = None):
     events = []
     for entry in seq:
         vid = entry.get("video_id")
-        if allowed is not None and vid not in allowed:
+        if not vid or (allowed is not None and vid not in allowed):
             continue
-        segments = entry.get("segment") or []
-        times = [s["local_start_time"] for s in segments
-                 if isinstance(s.get("local_start_time"), (int, float))]
-        if vid and times:
-            events.append((vid, int(min(times))))
+        times, watched = [], 0.0
+        for seg in entry.get("segment") or []:
+            ts = seg.get("local_start_time")
+            if isinstance(ts, (int, float)):
+                times.append(int(ts))
+            start, end = seg.get("start_point"), seg.get("end_point")
+            if (isinstance(start, (int, float)) and isinstance(end, (int, float))
+                    and end > start):
+                watched += end - start
+        if times and watched > min_watch:
+            events.append((vid, min(times)))
 
     if not events:
         return None
 
     events.sort(key=lambda x: x[1])
 
-    # Buang video berturut-turut yang sama (mengikuti preprocessing paper 4.1.1).
+    # Buang video berturut-turut yang sama (paper 4.1.1).
     deduped = [events[0]]
     for vid, ts in events[1:]:
         if vid != deduped[-1][0]:
@@ -86,7 +100,7 @@ def parse_line(line: str, allowed: set | None = None):
 
 
 def reservoir_sample(path: Path, n_users: int, min_seq_len: int, seed: int,
-                     allowed: set | None = None):
+                     allowed: set | None = None, min_watch: float = 0.0):
     """Algoritma R: pertahankan n_users sampel seragam dari stream baris."""
     rng = random.Random(seed)
     reservoir: list = []
@@ -97,13 +111,11 @@ def reservoir_sample(path: Path, n_users: int, min_seq_len: int, seed: int,
     with path.open("r", encoding="utf-8", errors="replace") as fh:
         for line in fh:
             n_lines += 1
-            # Progres diukur dari byte, bukan baris: jumlah baris tidak diketahui
-            # sebelum file dibaca habis.
             pbar.update(len(line.encode("utf-8", "ignore")))
             if n_lines % 2000 == 0:
                 pbar.set_postfix_str(f"user layak={n_seen:,} dipilih={len(reservoir):,}")
 
-            parsed = parse_line(line, allowed)
+            parsed = parse_line(line, allowed, min_watch)
             if parsed is None or len(parsed[1]) < min_seq_len:
                 continue
 
@@ -124,6 +136,9 @@ def main() -> None:
     ap.add_argument("--source", type=Path, default=USER_VIDEO_JSON)
     ap.add_argument("--n-users", type=int, default=data_cfg.n_users)
     ap.add_argument("--min-seq-len", type=int, default=data_cfg.min_seq_len)
+    ap.add_argument("--min-watch-seconds", type=float,
+                    default=data_cfg.min_watch_seconds,
+                    help="ambang detik materi yang ditonton; 0 mematikan penyaringan")
     ap.add_argument("--seed", type=int, default=data_cfg.seed)
     ap.add_argument("--restrict-to", type=Path, default=ITEM_TEXT_PATH,
                     help="daftar video berkonten (item_text.jsonl dari "
@@ -138,9 +153,11 @@ def main() -> None:
     if args.restrict_to and args.restrict_to.exists():
         allowed = load_allowed_items(args.restrict_to)
         print(f"menyaring ke {len(allowed):,} video yang punya metadata konten")
+    print(f"ambang durasi tonton: > {args.min_watch_seconds:g} detik")
 
     reservoir, n_lines, n_eligible = reservoir_sample(
-        args.source, args.n_users, args.min_seq_len, args.seed, allowed)
+        args.source, args.n_users, args.min_seq_len, args.seed, allowed,
+        args.min_watch_seconds)
 
     rows_user, rows_item, rows_ts = [], [], []
     for user_id, events in reservoir:

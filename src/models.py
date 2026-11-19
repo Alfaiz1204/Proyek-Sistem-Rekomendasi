@@ -1,21 +1,14 @@
-"""SASRec dengan tiga mode embedding item.
+"""SASRec dengan tiga cara membangun embedding item.
 
-    random        SASRec standar - embedding diinisialisasi acak dan dilatih penuh.
-                  Tidak bisa menangani item cold sama sekali.
+    random        embedding acak, dilatih penuh. Tidak punya representasi apa pun
+                  untuk item yang belum muncul di data latih.
+    content_init  embedding diisi dari embedding konten, lalu dilatih penuh.
+    delta         usulan Pembek et al. (RecSys '25): konten dibekukan, yang
+                  dilatih hanya koreksi d_i dengan norm dibatasi delta_max.
 
-    content_init  Embedding diinisialisasi dari embedding konten lalu di-fine-tune
-                  penuh. Item warm bergeser jauh, item cold tertinggal di posisi
-                  awalnya sehingga ruang representasinya jadi tidak konsisten.
-
-    delta         Usulan paper. Embedding konten DIBEKUKAN, yang dilatih hanya
-                  vektor koreksi kecil d_i dengan batas norm delta_max:
-
-                      e_i = c_i + d_i,   ||c_i|| = 1,   ||d_i|| <= delta_max
-
-                  Batas ini menjamin cos(c_i, e_i) >= sqrt(1 - delta_max^2),
-                  jadi representasi boleh beradaptasi tapi tidak lepas dari
-                  struktur semantik aslinya. Item cold yang tidak pernah
-                  menerima gradien tetap berada di c_i - satu ruang dengan item warm.
+Pada mode delta, e_i = c_i + d_i dengan ||c_i|| = 1 dan ||d_i|| <= delta_max,
+sehingga cos(c_i, e_i) >= sqrt(1 - delta_max^2). Jadi representasi item boleh
+bergeser mengikuti data interaksi, tapi tidak lepas dari struktur semantiknya.
 """
 from __future__ import annotations
 
@@ -28,8 +21,8 @@ import torch.nn.functional as F
 
 
 class RandomItemEmbedding(nn.Module):
-    """nn.Embedding biasa. Skala inisialisasi disamakan dengan embedding konten
-    (norm sekitar 1) supaya perbandingan antar mode adil."""
+    """Embedding acak. Skala inisialisasinya dibuat setara embedding konten
+    (norm sekitar 1) supaya perbandingan antar mode tidak timpang."""
 
     def __init__(self, n_items: int, dim: int):
         super().__init__()
@@ -46,7 +39,7 @@ class RandomItemEmbedding(nn.Module):
 
 
 class ContentInitEmbedding(nn.Module):
-    """Diinisialisasi dari konten, lalu dilatih penuh tanpa batasan apa pun."""
+    """Diisi dari konten lalu dilatih penuh, tanpa batasan apa pun."""
 
     def __init__(self, content: torch.Tensor):
         super().__init__()
@@ -61,34 +54,44 @@ class ContentInitEmbedding(nn.Module):
 
 
 class DeltaItemEmbedding(nn.Module):
-    """Konten beku + delta terlatih dengan norm dibatasi delta_max."""
+    """Konten beku ditambah koreksi terlatih yang norm-nya dibatasi delta_max."""
 
     def __init__(self, content: torch.Tensor, max_delta_norm: float):
         super().__init__()
-        # Konten disimpan sebagai buffer, bukan Parameter -> tidak pernah menerima gradien.
+        # Konten disimpan sebagai buffer, bukan Parameter, jadi tidak pernah
+        # ikut dilatih.
         self.register_buffer("content", F.normalize(content.clone(), dim=-1))
         self.delta = nn.Parameter(torch.zeros_like(content))
         self.max_delta_norm = float(max_delta_norm)
 
         pad = torch.ones(content.shape[0], 1)
         pad[0] = 0.0
-        self.register_buffer("pad_mask", pad)  # baris PAD dipaksa nol
+        self.register_buffer("pad_mask", pad)
 
     def weight(self) -> torch.Tensor:
-        norm = self.delta.norm(dim=-1, keepdim=True)
-        # Baris yang melewati budget di-rescale; yang di bawahnya lewat apa adanya.
-        # Rescale (bukan clamp in-place) supaya tetap bisa diturunkan gradiennya.
-        scale = (self.max_delta_norm / norm.clamp_min(1e-8)).clamp(max=1.0)
-        return (self.content + self.delta * scale) * self.pad_mask
+        return (self.content + self.delta) * self.pad_mask
 
     def forward(self, idx: torch.Tensor) -> torch.Tensor:
         return F.embedding(idx, self.weight())
 
     @torch.no_grad()
+    def project(self) -> None:
+        """Potong norm tiap koreksi ke delta_max. Dipanggil setelah opt.step().
+
+        Paper (Bagian 3.3) memang menyebut clipping, bukan rescale yang ikut
+        terdiferensiasi di dalam weight(). Bedanya nyata: kalau rescale-nya masuk
+        graph, gradien terhadap d_i jadi murni tangensial begitu normnya lewat
+        batas, sehingga ||d_i|| hanya bisa tumbuh dan item yang sekali mentok
+        terkunci di batas sampai training selesai.
+        """
+        self.delta.renorm_(2, 0, self.max_delta_norm)
+        self.delta[0].zero_()
+
+    @torch.no_grad()
     def delta_norms(self) -> torch.Tensor:
-        """Untuk analisis: distribusi norm delta aktual setelah training."""
-        norm = self.delta.norm(dim=-1)
-        return norm.clamp(max=self.max_delta_norm)
+        """Norm koreksi apa adanya, tanpa clamp, supaya bisa dipakai memeriksa
+        apakah proyeksinya benar-benar bekerja."""
+        return self.delta.norm(dim=-1)
 
 
 class PointWiseFFN(nn.Module):
@@ -152,9 +155,9 @@ class SASRec(nn.Module):
         positions = torch.arange(L, device=seq.device).unsqueeze(0).expand(B, L)
         x = self.emb_dropout(x + self.pos_emb(positions))
 
-        # Posisi padding dinolkan setelah tiap blok. Pendekatan ini (bukan
-        # key_padding_mask) mengikuti implementasi SASRec asli dan menghindari
-        # NaN pada baris yang seluruh key-nya ter-mask.
+        # Posisi padding dinolkan setelah tiap blok. Cara ini mengikuti
+        # implementasi SASRec asli dan menghindari NaN yang muncul kalau
+        # key_padding_mask membuat satu baris ter-mask seluruhnya.
         pad = (seq == 0).unsqueeze(-1)
         x = x.masked_fill(pad, 0.0)
 
@@ -173,24 +176,28 @@ class SASRec(nn.Module):
     def item_weight(self) -> torch.Tensor:
         return self.item_emb.weight()
 
-    def full_logits(self, hidden: torch.Tensor) -> torch.Tensor:
-        """Skor terhadap seluruh katalog. PAD selalu dibuat mustahil terpilih."""
+    def full_logits(self, hidden: torch.Tensor,
+                    forbid: torch.Tensor | None = None) -> torch.Tensor:
+        """Skor terhadap seluruh katalog.
+
+        PAD selalu dibuat mustahil terpilih. `forbid` (mask bool [n_items])
+        memberi perlakuan sama pada item lain, dipakai untuk mengeluarkan item
+        cold dari kandidat maupun dari penyebut softmax saat training.
+        """
         logits = hidden @ self.item_weight().t()
         logits[..., 0] = -torch.inf
+        if forbid is not None:
+            logits = logits.masked_fill(forbid, -torch.inf)
         return logits
 
-    def forward(self, seq: torch.Tensor) -> torch.Tensor:
-        return self.encode(seq)
+    def loss(self, seq: torch.Tensor, target: torch.Tensor,
+             forbid: torch.Tensor | None = None) -> torch.Tensor:
+        """Full cross-entropy atas katalog (paper 4.1.3).
 
-    def loss(self, seq: torch.Tensor, target: torch.Tensor) -> torch.Tensor:
-        """Full cross-entropy atas seluruh katalog (paper 4.1.3).
-
-        Logits hanya dihitung pada posisi non-padding. Ini memangkas pemakaian
-        VRAM kira-kira setengah dan mempercepat langkah training.
+        Logits hanya dihitung di posisi non-padding; itu memangkas pemakaian
+        VRAM kira-kira setengah dan mempercepat satu langkah training.
         """
         hidden = self.encode(seq)
         valid = target != 0
-        h = hidden[valid]
-        t = target[valid]
-        logits = self.full_logits(h)
-        return F.cross_entropy(logits, t)
+        logits = self.full_logits(hidden[valid], forbid)
+        return F.cross_entropy(logits, target[valid])

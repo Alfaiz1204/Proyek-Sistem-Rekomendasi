@@ -1,9 +1,9 @@
-"""Langkah 6 - sweep delta_max (replikasi Gambar 3 paper).
+"""Sweep delta_max, replikasi Gambar 3 paper.
 
-Paper menemukan nilai 0,3-0,6 memberi trade-off terbaik:
-  * delta_max terlalu kecil -> model tidak punya ruang beradaptasi, metrik total turun,
-  * delta_max terlalu besar -> embedding menjauh dari inisialisasi, metrik cold turun.
-Apakah rentang optimal di domain LMS sama atau berbeda adalah temuan proyek ini.
+Paper menemukan rentang 0.3-0.6 memberi trade-off terbaik: delta_max terlalu
+kecil membuat model tidak punya ruang beradaptasi dan metrik total turun,
+terlalu besar membuat embedding menjauh dari inisialisasi dan metrik cold turun.
+Apakah rentang itu bertahan di domain LMS adalah pertanyaan yang diuji di sini.
 """
 from __future__ import annotations
 
@@ -32,14 +32,13 @@ def main() -> None:
     splits = get_splits(model_cfg.max_len)
     k = eval_cfg.top_k
 
-    # Gambar 3 di paper menampilkan SASRec with content initialization sebagai
-    # garis acuan horizontal. Nilainya dihitung sekali di sini supaya CSV-nya
-    # langsung bisa diplot tanpa menggabungkan file lain.
+    # Gambar 3 memakai content init sebagai garis acuan horizontal. Dihitung
+    # sekali di sini supaya CSV-nya bisa langsung diplot tanpa menggabung file lain.
     ref_bar = bar(len(args.seeds), "acuan content_init", unit="run", position=0)
     ref_runs = []
     for seed in args.seeds:
-        ref_runs.append(run_single("content_init", seed, splits, model_cfg,
-                                   args.device, k, verbose=False))
+        res, _ = run_single("content_init", seed, splits, model_cfg, args.device, k)
+        ref_runs.append(res)
         ref_bar.update(1)
     ref_bar.close()
     ref = {f"ref_ci_{part}": round(
@@ -56,8 +55,8 @@ def main() -> None:
         runs = []
         for seed in args.seeds:
             overall.set_description(f"sweep [delta={delta} s{seed}]")
-            runs.append(run_single("delta", seed, splits, model_cfg,
-                                   args.device, k, verbose=False))
+            res, _ = run_single("delta", seed, splits, model_cfg, args.device, k)
+            runs.append(res)
             overall.update(1)
 
         row = {"delta_max": delta,
@@ -66,16 +65,16 @@ def main() -> None:
             vals = np.array([r[f"ndcg@{k}_{part}"] for r in runs])
             row[f"ndcg_{part}_mean"] = round(float(np.nanmean(vals)), 4)
             row[f"ndcg_{part}_std"] = round(float(np.nanstd(vals)), 4)
-        row["delta_at_cap_pct"] = round(
-            float(np.mean([r.get("delta_at_cap_pct", np.nan) for r in runs])), 2)
-        row.update(ref)  # garis acuan content_init, sama di tiap baris
+        row["delta_at_cap_pct_warm"] = round(
+            float(np.mean([r["delta_at_cap_pct_warm"] for r in runs])), 2)
+        row["delta_norm_max_cold"] = max(r["delta_norm_max_cold"] for r in runs)
+        row.update(ref)
         rows.append(row)
 
-        # overall.write() mencetak tanpa merusak tampilan progress bar.
         overall.write(f"delta_max={delta:.2f}  cos_min={row['min_cosine']:.3f}  "
                       f"NDCG@{k} cold={row['ndcg_cold_mean']:.4f}  "
                       f"total={row['ndcg_total_mean']:.4f}  "
-                      f"mentok batas={row['delta_at_cap_pct']:.1f}%")
+                      f"warm mentok batas={row['delta_at_cap_pct_warm']:.1f}%")
 
     overall.close()
 
@@ -87,8 +86,10 @@ def main() -> None:
     (RESULTS_DIR / "delta_sweep.json").write_text(
         json.dumps(rows, indent=2), encoding="utf-8")
 
-    best = max(rows, key=lambda r: r["ndcg_total_mean"])
-    print(f"\ndelta_max terbaik untuk metrik total: {best['delta_max']}")
+    best_total = max(rows, key=lambda r: r["ndcg_total_mean"])
+    best_cold = max(rows, key=lambda r: r["ndcg_cold_mean"])
+    print(f"\ndelta_max terbaik untuk metrik total: {best_total['delta_max']}")
+    print(f"delta_max terbaik untuk metrik cold : {best_cold['delta_max']}")
     print(f"tersimpan -> {csv_path}")
 
 

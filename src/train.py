@@ -1,9 +1,7 @@
-"""Langkah 4 - training dan evaluasi satu kombinasi (mode, seed).
+"""Training dan evaluasi satu kombinasi (mode, seed).
 
-Protokol mengikuti paper Bagian 4.1.3:
-    full cross-entropy, batch 128, Adam lr 1e-3,
-    2 blok transformer, 1 attention head, dropout 0.3, dim 128.
-
+Hyperparameter mengikuti paper Bagian 4.1.3: full cross-entropy, batch 128,
+Adam lr 1e-3, 2 blok transformer, 1 attention head, dropout 0.3, dim 128.
 Early stopping memakai NDCG@10 pada validation.
 """
 from __future__ import annotations
@@ -25,8 +23,8 @@ from config import (PROCESSED_DIR, RESULTS_DIR, data_cfg, ensure_dirs,
                     eval_cfg, model_cfg)
 from data import EvalSequences, TrainSequences, build_splits
 from metrics import ndcg_only, rank_targets, summarize
-from progress import bar
 from models import SASRec
+from progress import bar
 
 SPLITS_CACHE = PROCESSED_DIR / "splits.pkl"
 
@@ -50,12 +48,10 @@ def get_splits(max_len: int, rebuild: bool = False):
 
 
 def fit(mode: str, seed: int, splits, cfg=model_cfg, device: str = "cuda",
-        top_k: int = 10, verbose: bool = True):
-    """Latih satu model sampai early stopping, kembalikan model terbaik.
-
-    Dipisahkan dari pelaporan metrik supaya bisa dipakai ulang oleh run_single()
-    (yang butuh ringkasan) dan analysis.py (yang butuh rank per sampel).
-    """
+        top_k: int = 10):
+    """Latih sampai early stopping, kembalikan model terbaik beserta perangkat
+    evaluasinya. Dipisah dari pelaporan metrik supaya pemanggilnya bebas memilih
+    mau ringkasan atau rank per sampel."""
     set_seed(seed)
 
     model = SASRec(splits.n_items, cfg,
@@ -71,10 +67,20 @@ def fit(mode: str, seed: int, splits, cfg=model_cfg, device: str = "cuda",
     test_loader = DataLoader(EvalSequences(splits.test_inputs, splits.test_targets, cfg.max_len),
                              batch_size=cfg.eval_batch_size, shuffle=False, num_workers=0)
 
-    # SASRec biasa tidak punya representasi terlatih untuk item cold, jadi item
-    # cold dilarang muncul di rekomendasinya. Ini yang menghasilkan baris 0.0000
-    # pada kolom cold di Tabel 2 paper.
-    forbid = torch.from_numpy(splits.cold_mask).to(device) if mode == "random" else None
+    cold = torch.from_numpy(splits.cold_mask).to(device)
+
+    # Item cold dikeluarkan dari penyebut softmax, di semua mode. Di paper
+    # (Bagian 3.2) embedding konten item cold disisipkan ke model yang sudah
+    # selesai dilatih, jadi item itu memang tidak pernah menerima gradien.
+    # Kalau ikut jadi negative sample, skornya tertekan tiap batch dan metrik
+    # cold-nya runtuh; menyamakan penyebut juga membuat loss keempat mode
+    # dihitung atas kandidat yang sama.
+    forbid_train = cold
+
+    # Saat evaluasi, hanya SASRec biasa yang dilarang menyentuh item cold -
+    # embeddingnya masih acak, tidak pernah dilatih dan tidak punya konten.
+    # Inilah yang menghasilkan baris 0.0000 di kolom cold Tabel 2 paper.
+    forbid_eval = cold if mode == "random" else None
 
     use_amp = cfg.amp and device == "cuda"
     autocast = torch.autocast("cuda", dtype=torch.bfloat16, enabled=use_amp)
@@ -93,14 +99,16 @@ def fit(mode: str, seed: int, splits, cfg=model_cfg, device: str = "cuda",
 
             opt.zero_grad(set_to_none=True)
             with autocast:
-                loss = model.loss(seq, target)
+                loss = model.loss(seq, target, forbid=forbid_train)
             loss.backward()
             opt.step()
+            if mode == "delta":
+                model.item_emb.project()
 
             total_loss += loss.item()
             n_batch += 1
 
-        val_ranks = rank_targets(model, val_loader, device, forbid_items=forbid, amp=use_amp)
+        val_ranks = rank_targets(model, val_loader, device, forbid_items=forbid_eval, amp=use_amp)
         val_ndcg = ndcg_only(val_ranks, top_k)
 
         if val_ndcg > best_ndcg:
@@ -125,41 +133,37 @@ def fit(mode: str, seed: int, splits, cfg=model_cfg, device: str = "cuda",
     meta = {"model": mode, "seed": seed, "best_epoch": best_epoch,
             "val_ndcg": best_ndcg, "train_minutes": round((time.time() - t0) / 60, 2)}
 
-    # Statistik delta: berapa banyak item yang benar-benar mentok di batas norm.
     if mode == "delta":
-        norms = model.item_emb.delta_norms().cpu().numpy()[1:]  # lewati PAD
-        meta["delta_norm_mean"] = float(norms.mean())
-        meta["delta_at_cap_pct"] = float(
-            100.0 * np.mean(norms >= cfg.max_delta_norm - 1e-6))
+        norms = model.item_emb.delta_norms().cpu().numpy()
+        warm = ~splits.cold_mask
+        warm[0] = False  # lewati PAD
+        meta["delta_norm_mean_warm"] = float(norms[warm].mean())
+        meta["delta_at_cap_pct_warm"] = float(
+            100.0 * np.mean(norms[warm] >= cfg.max_delta_norm - 1e-6))
+        # Harus tepat 0.0. Kalau tidak, item cold ikut menerima gradien.
+        meta["delta_norm_max_cold"] = float(norms[splits.cold_mask].max())
 
-    return model, forbid, test_loader, use_amp, meta
+    return model, forbid_eval, test_loader, use_amp, meta
 
 
 def run_single(mode: str, seed: int, splits, cfg=model_cfg, device: str = "cuda",
-               top_k: int = 10, verbose: bool = True) -> dict:
-    """Latih lalu laporkan metrik ringkas (cold / warm / total)."""
-    model, forbid, test_loader, use_amp, meta = fit(
-        mode, seed, splits, cfg, device, top_k, verbose)
-    ranks = rank_targets(model, test_loader, device, forbid_items=forbid, amp=use_amp)
+               top_k: int = 10) -> tuple[dict, np.ndarray]:
+    """Latih lalu kembalikan (metrik ringkas, rank ground truth per sampel)."""
+    model, forbid_eval, test_loader, use_amp, meta = fit(
+        mode, seed, splits, cfg, device, top_k)
+    ranks = rank_targets(model, test_loader, device, forbid_items=forbid_eval, amp=use_amp)
     result = summarize(ranks, splits.test_is_cold, top_k)
     result.update(meta)
-    return result
+    return result, ranks
 
 
-def run_single_ranks(mode: str, seed: int, splits, cfg=model_cfg, device: str = "cuda",
-                     top_k: int = 10, verbose: bool = True) -> np.ndarray:
-    """Latih lalu kembalikan rank ground truth per sampel (untuk analisis bucket)."""
-    model, forbid, test_loader, use_amp, _ = fit(
-        mode, seed, splits, cfg, device, top_k, verbose)
-    return rank_targets(model, test_loader, device, forbid_items=forbid, amp=use_amp)
-
-
-def run_content_knn(splits, cfg=model_cfg, device: str = "cuda", top_k: int = 10) -> dict:
+def run_content_knn(splits, cfg=model_cfg, device: str = "cuda",
+                    top_k: int = 10) -> tuple[dict, np.ndarray]:
     ranks = content_knn_ranks(splits, cfg.max_len, device=device)
     result = summarize(ranks, splits.test_is_cold, top_k)
     result.update(model="content_knn", seed=0, best_epoch=0, val_ndcg=float("nan"),
                   train_minutes=0.0)
-    return result
+    return result, ranks
 
 
 def main() -> None:
@@ -187,10 +191,10 @@ def main() -> None:
     print()
 
     if args.mode == "content_knn":
-        result = run_content_knn(splits, model_cfg, args.device, eval_cfg.top_k)
+        result, _ = run_content_knn(splits, model_cfg, args.device, eval_cfg.top_k)
     else:
-        result = run_single(args.mode, args.seed, splits, model_cfg,
-                            args.device, eval_cfg.top_k)
+        result, _ = run_single(args.mode, args.seed, splits, model_cfg,
+                               args.device, eval_cfg.top_k)
 
     print("\nHasil test:")
     for key, value in result.items():

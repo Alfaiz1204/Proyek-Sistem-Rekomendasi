@@ -1,14 +1,13 @@
-"""Langkah 3 - pembagian data dan Dataset PyTorch.
+"""Pembagian data dan Dataset PyTorch, mengikuti paper Bagian 4.1.2.
 
-Mengikuti protokol evaluasi paper (Bagian 4.1.2):
-  * global temporal split pada kuantil 90% dari seluruh timestamp (mencegah kebocoran data),
-  * k-core filtering k=3 HANYA pada data train/validation,
-  * 10% user acak jadi validation,
-  * interaksi terakhir = ground truth, sisanya jadi input.
+Global temporal split di kuantil 90% seluruh timestamp, k-core k=3 hanya pada
+train/validation, 10% user acak jadi validation, interaksi terakhir jadi ground
+truth dan sisanya jadi input.
 
-Definisi cold item: video yang TIDAK pernah muncul di periode train.
-Definisi ini harus lahir dari split temporal, bukan sampling acak - kalau tidak,
-model sudah pernah melihat item tersebut saat training dan angka cold-start jadi palsu.
+Item cold di sini berarti video yang tidak pernah muncul di periode train.
+Definisi itu harus lahir dari split temporal: kalau interaksi dibuang acak lalu
+disebut cold, model sudah pernah melihat itemnya saat training dan angka
+cold-start-nya palsu.
 """
 from __future__ import annotations
 
@@ -22,26 +21,26 @@ from torch.utils.data import Dataset
 
 from config import CONTENT_ITEMS_PATH, CONTENT_PATH, INTERACTIONS_PATH, data_cfg
 
-PAD = 0  # indeks 0 dicadangkan untuk padding
+PAD = 0
 
 
 @dataclass
 class Splits:
     n_items: int                      # termasuk PAD
     content: np.ndarray               # [n_items, dim], baris 0 = nol (PAD)
-    train_seqs: list                  # sequence training per user
+    train_seqs: list
     val_inputs: list
     val_targets: np.ndarray
     test_inputs: list
     test_targets: np.ndarray
-    test_is_cold: np.ndarray          # bool, True kalau target adalah cold item
-    cold_mask: np.ndarray             # bool [n_items], True untuk item cold
-    item_train_freq: np.ndarray       # int [n_items], jumlah kemunculan di train
+    test_is_cold: np.ndarray          # True kalau target sampel itu item cold
+    cold_mask: np.ndarray             # bool [n_items]
+    item_train_freq: np.ndarray       # int [n_items], kemunculan di train
     stats: dict
 
 
 def _k_core(df: pd.DataFrame, k: int) -> pd.DataFrame:
-    """Buang user dan item dengan interaksi kurang dari k, berulang sampai stabil."""
+    """Buang user dan item dengan interaksi kurang dari k, ulangi sampai stabil."""
     while True:
         n_before = len(df)
         df = df[df["item_id"].map(df["item_id"].value_counts()) >= k]
@@ -57,13 +56,13 @@ def build_splits(cfg=data_cfg, max_len: int = 64) -> Splits:
     content_items = json.loads(CONTENT_ITEMS_PATH.read_text(encoding="utf-8"))
     content_raw = np.load(CONTENT_PATH)
 
-    # Hanya pakai interaksi yang itemnya punya embedding konten.
     n_before = len(df)
     df = df[df["item_id"].isin(set(content_items))]
     df = df.sort_values(["user_id", "ts"], kind="mergesort").reset_index(drop=True)
 
-    # --- global temporal split ------------------------------------------------
     boundary = df["ts"].quantile(cfg.test_quantile)
+    # k-core sengaja tidak menyentuh data test: kalau ikut disaring, item cold
+    # justru terbuang, padahal item itulah objek penelitiannya.
     train_df = _k_core(df[df["ts"] < boundary], cfg.k_core)
     test_df = df[df["ts"] >= boundary]
     if train_df.empty:
@@ -73,9 +72,9 @@ def build_splits(cfg=data_cfg, max_len: int = 64) -> Splits:
     test_items = set(test_df["item_id"].unique())
     cold_items = test_items - train_items
 
-    # --- kosakata item --------------------------------------------------------
-    # Item cold ikut masuk kosakata supaya model berbasis konten bisa
-    # merekomendasikannya. SASRec biasa tidak boleh - item cold di-mask saat evaluasi.
+    # Item cold tetap masuk kosakata supaya model berbasis konten bisa
+    # merekomendasikannya saat evaluasi. Yang mengatur siapa boleh dilatih dan
+    # siapa boleh muncul di kandidat adalah cold_mask, dipakai di train.py.
     vocab = sorted(train_items | test_items)
     item2idx = {item: i + 1 for i, item in enumerate(vocab)}  # 0 = PAD
     n_items = len(vocab) + 1
@@ -89,19 +88,17 @@ def build_splits(cfg=data_cfg, max_len: int = 64) -> Splits:
     for item in cold_items:
         cold_mask[item2idx[item]] = True
 
-    # Frekuensi tiap item di data train - dipakai untuk analisis item langka (Gambar 5).
     item_train_freq = np.zeros(n_items, dtype=np.int64)
     for item, count in train_df["item_id"].value_counts().items():
         item_train_freq[item2idx[item]] = int(count)
 
-    # --- sequence per user ----------------------------------------------------
     train_by_user = (train_df.groupby("user_id")["item_id"]
                      .apply(lambda s: np.array([item2idx[i] for i in s], dtype=np.int64)))
 
     rng = np.random.default_rng(cfg.seed)
     users = sorted(train_by_user.index)
     n_val = max(1, int(len(users) * cfg.val_user_frac))
-    # Sampling lewat indeks, bukan lewat array string - lebih aman untuk dtype object.
+    # Disampel lewat indeks, bukan lewat array string, supaya aman untuk dtype object.
     val_idx = rng.choice(len(users), size=n_val, replace=False)
     val_users = {users[i] for i in val_idx}
 
@@ -109,7 +106,6 @@ def build_splits(cfg=data_cfg, max_len: int = 64) -> Splits:
     for user in users:
         seq = train_by_user[user]
         if user in val_users and len(seq) >= 2:
-            # Interaksi terakhir jadi target validation, sisanya jadi input.
             val_inputs.append(seq[:-1][-max_len:])
             val_targets.append(seq[-1])
             train_seqs.append(seq[:-1])
@@ -117,14 +113,14 @@ def build_splits(cfg=data_cfg, max_len: int = 64) -> Splits:
             train_seqs.append(seq)
     train_seqs = [s for s in train_seqs if len(s) >= 2]
 
-    # --- data test ------------------------------------------------------------
-    # Input = seluruh riwayat sebelum interaksi test terakhir (train + awal periode test).
+    # Input test = seluruh riwayat sebelum interaksi terakhir, yaitu periode
+    # train ditambah awal periode test.
     test_by_user = test_df.groupby("user_id")["item_id"].apply(list)
     test_inputs, test_targets, test_is_cold = [], [], []
     for user, items in test_by_user.items():
         history = train_by_user.get(user)
         if history is None or len(history) == 0:
-            continue  # user baru tanpa riwayat - di luar cakupan masalah item cold start
+            continue  # user baru tanpa riwayat, di luar cakupan masalah item cold start
         earlier = np.array([item2idx[i] for i in items[:-1]], dtype=np.int64)
         full_input = np.concatenate([history, earlier])[-max_len:]
         if len(full_input) == 0:

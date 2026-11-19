@@ -1,7 +1,7 @@
-# Pipeline lengkap: data -> embedding konten -> eksperimen -> analisis.
+# Pipeline lengkap: data -> embedding konten -> eksperimen -> analisis -> grafik.
 # Jalankan: powershell -ExecutionPolicy Bypass -File run_pipeline.ps1
 #
-# Tiap tahap punya progress bar sendiri. Perkiraan total 2-3 jam di RTX 4050.
+# Tiap tahap punya progress bar sendiri. Perkiraan total sekitar 25 menit di RTX 4050.
 # Aman diulang: tahap yang hasilnya sudah ada akan ditimpa, bukan ditumpuk.
 
 $ErrorActionPreference = "Stop"
@@ -27,37 +27,50 @@ function Step($num, $name, $script, $argList) {
     Write-Host ("  selesai dalam {0:N1} menit" -f $mins) -ForegroundColor Green
 }
 
-# Tahap 0 WAJIB lebih dulu. Daftar video berkonten dipakai tahap 1 untuk menyaring
-# sebelum user disampel. Kalau dibalik, sebagian besar sequence jadi bolong.
-Step "0/6" "Ekstrak teks konten semua video (tanpa encoding, ~10 detik)" `
+# Tahap 0 harus lebih dulu: daftar video berkonten dipakai tahap 1 untuk
+# menyaring sebelum user disampel. Kalau dibalik, sequence-nya jadi bolong.
+Step "0/7" "Ekstrak teks konten semua video (tanpa encoding, ~10 detik)" `
     "build_content.py" @("--texts-only", "--items-from", "nonexistent")
 
-Step "1/6" "Sampling user dari user-video.json 3,18 GB (~3 menit)" `
-    "prepare_sequences.py" @("--n-users", "20000")
+Step "1/7" "Sampling user dari user-video.json 3,18 GB, buang tontonan < 60 detik (~5 menit)" `
+    "prepare_sequences.py" @()
 
-Step "2/6" "Encoding konten: multilingual-E5 + PCA (~3 menit)" `
+Step "2/7" "Encoding konten: multilingual-E5 + PCA (~3 menit)" `
     "build_content.py" @()
 
-Step "3/6" "Smoke test: 1 model, 3 epoch (~1 menit)" `
-    "train.py" @("--mode", "delta", "--seed", "42", "--max-epochs", "3", "--rebuild-splits")
+Step "3/7" "Uji cepat dengan data sintetis (~1 menit)" `
+    "smoke_test.py" @()
 
-Step "4/6" "Eksperimen utama: 4 model x 5 seed (~45 menit)" `
-    "run_all.py" @()
+Step "4/7" "Tabel 2 pada setelan paper, delta_max=0.5 (~4 menit)" `
+    "run_all.py" @("--rebuild-splits")
 
-Step "5/6" "Sweep delta_max: 8 nilai x 3 seed (~75 menit)" `
-    "sweep_delta.py" @("--deltas", "0.05", "0.1", "0.2", "0.3", "0.4", "0.5", "0.7", "0.9")
+Step "5/7" "Sweep delta_max: 9 nilai x 3 seed (~7 menit)" `
+    "sweep_delta.py" @()
 
-Step "6/6" "Analisis Gambar 4 dan 5 (~5 menit)" `
-    "analysis.py" @()
+# delta_max terbaik dibaca dari hasil sweep, bukan ditebak manual.
+$best = & $PY -c @'
+import json, pathlib
+rows = json.loads((pathlib.Path("..") / "results" / "delta_sweep.json").read_text())
+print(max(rows, key=lambda r: r["ndcg_total_mean"])["delta_max"])
+'@
+Write-Host ""
+Write-Host "delta_max terbaik untuk metrik total: $best" -ForegroundColor Yellow
+
+Step "6/7" "Tabel 2 pada delta_max=$best (~4 menit)" `
+    "run_all.py" @("--max-delta-norm", $best, "--tag", "_terbaik")
+
+Step "7/7" "Gambar 4 dan 5 lalu render semua grafik (~2 menit)" `
+    "analysis.py" @("--max-delta-norm", $best)
+& $PY plots.py
+if ($LASTEXITCODE -ne 0) { throw "plots.py gagal (exit $LASTEXITCODE)" }
 
 $total = ((Get-Date) - $started).TotalMinutes
 Write-Host ""
 Write-Host ("SELESAI dalam {0:N1} menit" -f $total) -ForegroundColor Green
-Write-Host "Luaran:" -ForegroundColor Green
-Write-Host "  results\table2.md                      tabel utama"
-Write-Host "  results\delta_sweep.csv                sweep delta_max"
-Write-Host "  results\fig4_by_input_warm_fraction.csv"
-Write-Host "  results\fig5_by_gt_frequency.csv"
-Write-Host ""
-Write-Host "Setelah melihat delta_sweep.csv, jalankan ulang tabel utama pada nilai terbaik:" -ForegroundColor Yellow
-Write-Host "  & `$PY run_all.py --max-delta-norm <nilai> --tag _terbaik"
+Write-Host "Luaran di results\:" -ForegroundColor Green
+Write-Host "  table2.md, table2_terbaik.md           tabel utama + uji bootstrap"
+Write-Host "  delta_sweep.csv                        sweep delta_max"
+Write-Host "  fig4_*.csv, fig5_*.csv                 data Gambar 4 dan 5"
+Write-Host "  fig3_delta_sweep.png                   grafik"
+Write-Host "  fig4_input_warm.png"
+Write-Host "  fig5_gt_frequency.png"
