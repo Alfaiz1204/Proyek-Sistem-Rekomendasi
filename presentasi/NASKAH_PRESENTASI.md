@@ -161,6 +161,15 @@ Jawaban benar: **Bab 15 Poros / Video bongkar-pasang sistem poros** — video ba
 > 15-2, 15-3, 15-4. Video berikutnya praktikum Bab 15. Secara akal sehat ini
 > gampang sekali ditebak — tapi videonya baru, jadi SASRec biasa tidak punya
 > representasinya. Pegang slide ini, nanti kita kembali ke sini terus.
+>
+> **Kalau ditanya "ini data asli atau dibuat-buat":** user ini ada di
+> `user-video.json` baris 18.801 dari 310.360. Durasi tontonannya 213–819 detik
+> per video, jadi lolos ambang 60 detik semuanya. Judul videonya dari
+> `course.json`, course `C_735197`, dan video jawaban tercatat `chapter=15.6`.
+> Statusnya sebagai item cold bukan ditetapkan manual: batas split temporal ada
+> di timestamp 1603623944, sedangkan video itu baru ditonton 1603849208 — lewat
+> batas, jadi tidak pernah masuk data training. Empat video pertama user ini
+> jatuh di periode train, empat terakhir di periode test.
 
 ---
 
