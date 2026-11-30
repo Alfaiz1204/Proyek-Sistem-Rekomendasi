@@ -99,6 +99,7 @@ cd src
 & $PY run_all.py --max-delta-norm 0.2 --tag _terbaik          # 6. Tabel 2, δ terbaik
 & $PY analysis.py --max-delta-norm 0.2                        # 7. Gambar 4 dan 5
 & $PY plots.py                                                #    render grafik
+& $PY case_study.py --max-delta-norm 0.2                      # 8. studi kasus satu user
 ```
 
 **Langkah 0 tidak boleh dilewati.** Daftar video bermetadata dipakai langkah 1 untuk
@@ -122,6 +123,7 @@ depan, user yang disampel adalah user yang riwayatnya memang tercakup.
 | `src/sweep_delta.py` | Sweep `δ_max` (Gambar 3) |
 | `src/analysis.py` | Data Gambar 4 dan 5 |
 | `src/plots.py` | Render Gambar 3, 4, 5 jadi PNG |
+| `src/case_study.py` | Satu user test diikuti dari input sampai nilai metriknya |
 | `src/smoke_test.py` | Uji seluruh rantai kode dengan data sintetis |
 
 ## Model yang dibandingkan
@@ -198,6 +200,7 @@ GPU acuan: RTX 4050 Laptop, 6 GB VRAM.
 | Berkas | Isi |
 |---|---|
 | `results/TEMUAN.md` | Pembahasan hasil dan keterbatasannya |
+| `results/studi_kasus.md` | Satu user: riwayat, skor, top-10 tiap model, HR dan NDCG-nya |
 | `results/table2.md` | Tabel 2 pada δ_max = 0,5, mean ± std atas 5 seed, plus uji bootstrap |
 | `results/table2_terbaik.md` | Tabel 2 pada δ_max = 0,2 |
 | `results/delta_sweep.csv` | Sweep δ_max dengan kolom acuan `ref_ci_*` |
