@@ -1,0 +1,12 @@
+# Di Streamlit Community Cloud, aplikasi selalu dijalankan dari akar repo,
+# jadi berkas ini harus di sini walaupun entrypoint-nya di app/.
+
+[theme]
+base = "light"
+primaryColor = "#2f5d8a"
+backgroundColor = "#ffffff"
+secondaryBackgroundColor = "#f2f4f7"
+textColor = "#1f2328"
+
+[client]
+toolbarMode = "minimal"

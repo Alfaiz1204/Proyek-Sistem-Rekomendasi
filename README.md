@@ -125,6 +125,74 @@ depan, user yang disampel adalah user yang riwayatnya memang tercakup.
 | `src/plots.py` | Render Gambar 3, 4, 5 jadi PNG |
 | `src/case_study.py` | Satu user test diikuti dari input sampai nilai metriknya |
 | `src/smoke_test.py` | Uji seluruh rantai kode dengan data sintetis |
+| `src/translate_titles.py` | Judul video dan nama course, Mandarin → Inggris, untuk aplikasi |
+| `src/export_app.py` | Latih model untuk aplikasi, ekspor bobot ke numpy, verifikasi terhadap torch |
+| `app/streamlit_app.py` | Aplikasi Streamlit |
+| `app/rekomender.py` | Forward pass SASRec dan skor rekomendasi dalam numpy |
+
+## Aplikasi Streamlit
+
+Keempat model dibandingkan pada input yang sama, dalam dua tab:
+
+- **User dari data test.** Pilih satu dari 511 user test. Tampil riwayat tontonannya,
+  video yang benar-benar ditonton berikutnya, lalu untuk tiap model: peringkat dan skor
+  video itu, HR@K, NDCG@K beserta perhitungannya, dan K rekomendasi teratas. User studi
+  kasus `U_7139166` terpilih sebagai bawaan.
+- **Susun riwayat sendiri.** Pilih course lalu video satu per satu sesuai urutan
+  menonton; keempat model langsung menebak video berikutnya beserta skornya.
+
+Di samping, `δ_max` bisa diganti antara 0,2 dan 0,5, K antara 5 dan 20, dan judul
+ditampilkan dalam terjemahan Inggris atau Mandarin asli.
+
+Menjalankan di laptop, dari akar repo:
+
+```powershell
+& $PY -m streamlit run app/streamlit_app.py
+```
+
+**Aplikasi tidak memakai torch.** Torch versi Linux yang dipasang Streamlit Cloud ikut
+menarik pustaka CUDA berukuran beberapa GB. Jadi model dilatih sekali dengan kode
+proyek ini, bobotnya diekspor ke numpy, dan `app/rekomender.py` menjalankan ulang
+forward pass SASRec-nya. Saat ekspor, peringkat dari numpy dibandingkan dengan torch
+untuk seluruh 511 user test; hasilnya identik untuk keempat model, dan ekspor
+dibatalkan kalau tidak.
+
+Model di aplikasi memakai **satu seed (42)**, sama dengan studi kasus di presentasi,
+sedangkan `table2.md` merata-ratakan lima seed. Pada `δ_max = 0,5`, seed 42 kebetulan
+satu-satunya dari lima seed tempat content init mengungguli trainable delta di video
+cold. Aplikasi menampilkan rata-rata lima seed di samping angka seed 42 supaya hal ini
+tidak terbaca sebagai pola umum.
+
+Judul berbahasa Inggris adalah terjemahan mesin
+[Helsinki-NLP/opus-mt-zh-en](https://huggingface.co/Helsinki-NLP/opus-mt-zh-en) dan bisa
+keliru, terutama istilah teknis: 轴 (poros) diterjemahkan "Axis", 蜗杆 (worm gear)
+jadi "snails".
+
+### Membangun ulang aset aplikasi
+
+Aset di `app/assets/` (±16 MB) sudah ter-commit. Bangun ulang hanya kalau data atau
+model berubah. Butuh GPU dan koneksi internet saat pertama kali, ±5 menit:
+
+```powershell
+cd src
+& $PY translate_titles.py   # sekali saja; hasilnya di-cache di data/interim/
+& $PY export_app.py         # latih 4 varian SASRec, ekspor, verifikasi numpy vs torch
+```
+
+`translate_titles.py` memuat model dari cabang `refs/pr/12` di Hugging Face, yaitu
+konversi `safetensors` resmi. Cabang utamanya hanya berisi `pytorch_model.bin`, yang
+ditolak transformers ≥ 4.50 bila torch di bawah 2.6 karena
+[CVE-2025-32434](https://nvd.nist.gov/vuln/detail/CVE-2025-32434).
+
+### Deploy ke Streamlit Community Cloud
+
+1. Push repo ke GitHub.
+2. Di [share.streamlit.io](https://share.streamlit.io), pilih **Create app**, lalu repo
+   ini, branch `main`, dan main file path **`app/streamlit_app.py`**.
+3. Tidak ada yang perlu diatur lagi. Cloud membaca `app/requirements.txt` lebih dulu
+   daripada `requirements.txt` di akar karena letaknya sefolder dengan entrypoint, dan
+   tema diambil dari `.streamlit/config.toml` di akar repo
+   ([dokumentasi](https://docs.streamlit.io/deploy/streamlit-community-cloud/deploy-your-app/file-organization)).
 
 ## Model yang dibandingkan
 

@@ -1,0 +1,171 @@
+{
+  "seed": 42,
+  "top_k": 10,
+  "max_len": 64,
+  "delta_options": [
+    0.2,
+    0.5
+  ],
+  "user_studi_kasus": "U_7139166",
+  "stats": {
+    "interaksi_awal": 67151,
+    "interaksi_berkonten": 67151,
+    "boundary_ts": 1603623944,
+    "n_users_train": 5124,
+    "n_users_test": 511,
+    "n_items_total": 5395,
+    "n_items_train": 3976,
+    "n_items_cold": 1419,
+    "pct_items_cold": 26.3,
+    "pct_test_cold_gt": 32.88,
+    "avg_seq_len": 9.1
+  },
+  "metrik": {
+    "content_knn": {
+      "hr_cold": 0.2917,
+      "ndcg_cold": 0.1327,
+      "hr_warm": 0.3003,
+      "ndcg_warm": 0.1426,
+      "hr_total": 0.2975,
+      "ndcg_total": 0.1394
+    },
+    "random": {
+      "hr_cold": 0.0,
+      "ndcg_cold": 0.0,
+      "hr_warm": 0.6443,
+      "ndcg_warm": 0.544,
+      "hr_total": 0.4325,
+      "ndcg_total": 0.3652
+    },
+    "content_init": {
+      "hr_cold": 0.6726,
+      "ndcg_cold": 0.4095,
+      "hr_warm": 0.7201,
+      "ndcg_warm": 0.5874,
+      "hr_total": 0.7045,
+      "ndcg_total": 0.5289
+    },
+    "delta_0.2": {
+      "hr_cold": 0.6786,
+      "ndcg_cold": 0.4459,
+      "hr_warm": 0.7434,
+      "ndcg_warm": 0.588,
+      "hr_total": 0.7221,
+      "ndcg_total": 0.5413
+    },
+    "delta_0.5": {
+      "hr_cold": 0.6548,
+      "ndcg_cold": 0.3659,
+      "hr_warm": 0.7259,
+      "ndcg_warm": 0.5906,
+      "hr_total": 0.7025,
+      "ndcg_total": 0.5167
+    }
+  },
+  "referensi_5_seed": {
+    "0.5": {
+      "metrik": {
+        "content_knn": {
+          "hr_cold": 0.2917,
+          "hr_warm": 0.3003,
+          "hr_total": 0.2975,
+          "ndcg_cold": 0.1327,
+          "ndcg_warm": 0.1426,
+          "ndcg_total": 0.1394
+        },
+        "random": {
+          "hr_cold": 0.0,
+          "hr_warm": 0.6554,
+          "hr_total": 0.4399,
+          "ndcg_cold": 0.0,
+          "ndcg_warm": 0.5509,
+          "ndcg_total": 0.3697
+        },
+        "content_init": {
+          "hr_cold": 0.6333,
+          "hr_warm": 0.7178,
+          "hr_total": 0.69,
+          "ndcg_cold": 0.3678,
+          "ndcg_warm": 0.586,
+          "ndcg_total": 0.5143
+        },
+        "delta": {
+          "hr_cold": 0.6631,
+          "hr_warm": 0.7201,
+          "hr_total": 0.7014,
+          "ndcg_cold": 0.3803,
+          "ndcg_warm": 0.588,
+          "ndcg_total": 0.5197
+        }
+      },
+      "n_seed": 5,
+      "delta_menang_cold": 4,
+      "seed_app_menang_cold": false
+    },
+    "0.2": {
+      "metrik": {
+        "content_knn": {
+          "hr_cold": 0.2917,
+          "hr_warm": 0.3003,
+          "hr_total": 0.2975,
+          "ndcg_cold": 0.1327,
+          "ndcg_warm": 0.1426,
+          "ndcg_total": 0.1394
+        },
+        "random": {
+          "hr_cold": 0.0,
+          "hr_warm": 0.6554,
+          "hr_total": 0.4399,
+          "ndcg_cold": 0.0,
+          "ndcg_warm": 0.5509,
+          "ndcg_total": 0.3697
+        },
+        "content_init": {
+          "hr_cold": 0.6333,
+          "hr_warm": 0.7178,
+          "hr_total": 0.69,
+          "ndcg_cold": 0.3678,
+          "ndcg_warm": 0.586,
+          "ndcg_total": 0.5143
+        },
+        "delta": {
+          "hr_cold": 0.6952,
+          "hr_warm": 0.7353,
+          "hr_total": 0.7221,
+          "ndcg_cold": 0.4495,
+          "ndcg_warm": 0.5799,
+          "ndcg_total": 0.5371
+        }
+      },
+      "n_seed": 5,
+      "delta_menang_cold": 5,
+      "seed_app_menang_cold": true
+    }
+  },
+  "verifikasi": {
+    "random": {
+      "best_epoch": 17,
+      "beda_peringkat_vs_torch_fp32": 0,
+      "beda_peringkat_vs_torch_bf16": 31,
+      "peringkat_studi_kasus": 3971
+    },
+    "content_init": {
+      "best_epoch": 10,
+      "beda_peringkat_vs_torch_fp32": 0,
+      "beda_peringkat_vs_torch_bf16": 14,
+      "peringkat_studi_kasus": 13
+    },
+    "delta_0.2": {
+      "best_epoch": 19,
+      "beda_peringkat_vs_torch_fp32": 0,
+      "beda_peringkat_vs_torch_bf16": 9,
+      "peringkat_studi_kasus": 3
+    },
+    "delta_0.5": {
+      "best_epoch": 15,
+      "beda_peringkat_vs_torch_fp32": 0,
+      "beda_peringkat_vs_torch_bf16": 11,
+      "peringkat_studi_kasus": 15
+    }
+  }
+}

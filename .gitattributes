@@ -1,2 +1,8 @@
 # Auto detect text files and perform LF normalization
 * text=auto
+
+# Bobot model dan data aplikasi. Ditandai biner supaya tidak pernah kena
+# normalisasi akhir baris; satu byte berubah saja sudah merusak berkasnya.
+*.npz binary
+*.npy binary
+*.parquet binary
