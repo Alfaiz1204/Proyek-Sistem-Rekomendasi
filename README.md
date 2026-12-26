@@ -60,13 +60,19 @@ Hanya ingin menjalankan aplikasi? Cukup `pip install -r app/requirements.txt`.
 
 ## Data
 
-Unduh dari MOOCCubeX (`https://lfs.aminer.cn/misc/moocdata/data/mooccube2/`) ke
-`data/raw/mooccubex/`. Hanya dua berkas yang dipakai:
+Unduh dari MOOCCubeX (`https://lfs.aminer.cn/misc/moocdata/data/mooccube2/`). Hanya dua
+berkas yang dipakai, dan keduanya disimpan langsung di `data/raw/mooccubex/` tanpa subfolder:
 
-| Berkas | Ukuran | Isi |
-|---|---|---|
-| `entities/course.json` | 44,6 MB | `id`, `name`, `field`, `about`, `resource[].titles`, `chapter` |
-| `relations/user-video.json` | 3,18 GB | sequence per user, `local_start_time`, `start_point`, `end_point`, `speed` |
+| Berkas di server | Simpan sebagai | Ukuran | Isi |
+|---|---|---|---|
+| `entities/course.json` | `data/raw/mooccubex/course.json` | 44,6 MB | `id`, `name`, `field`, `about`, `resource[].titles`, `chapter` |
+| `relations/user-video.json` | `data/raw/mooccubex/user-video.json` | 3,18 GB | sequence per user, `local_start_time`, `start_point`, `end_point`, `speed` |
+
+```powershell
+mkdir data\raw\mooccubex
+curl.exe -L -o data\raw\mooccubex\course.json https://lfs.aminer.cn/misc/moocdata/data/mooccube2/entities/course.json
+curl.exe -L -C - -o data\raw\mooccubex\user-video.json https://lfs.aminer.cn/misc/moocdata/data/mooccube2/relations/user-video.json
+```
 
 Keduanya berformat **JSON Lines** (satu objek per baris), bukan satu array JSON besar.
 Berkas lain di MOOCCubeX, termasuk `prerequisites/`, tidak diperlukan.
