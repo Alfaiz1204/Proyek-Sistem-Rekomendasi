@@ -1,8 +1,10 @@
 """Demo rekomendasi video kuliah MOOCCubeX untuk masalah item cold start.
 
-Empat model dari paper Let It Go? Not Quite (Pembek et al., RecSys '25)
-dibandingkan berdampingan pada input yang sama: Content-based KNN, SASRec,
-SASRec dengan inisialisasi konten, dan SASRec dengan trainable delta.
+Tab pertama memberi rekomendasi dari satu model, SASRec dengan trainable delta,
+untuk riwayat yang disusun sendiri. Dua tab berikutnya membandingkan empat model
+dari paper Let It Go? Not Quite (Pembek et al., RecSys '25) berdampingan pada
+input yang sama: Content-based KNN, SASRec, SASRec dengan inisialisasi konten,
+dan SASRec dengan trainable delta.
 
 Jalankan dari akar repo:
     streamlit run app/streamlit_app.py
@@ -92,6 +94,17 @@ def tabel_video(indeks, kolom_judul: str, skor: np.ndarray | None = None) -> pd.
     return df
 
 
+def tampil_rekomendasi(skor: np.ndarray, k: int, kolom_judul: str, target: int | None = None) -> None:
+    """Tabel K rekomendasi teratas dari satu model. Jawaban benar, kalau ada, disorot."""
+    idx = top_k(skor, k)
+    df = tabel_video(idx, kolom_judul, skor)
+    gt_pos = [p for p, i in enumerate(idx, 1) if i == target]
+    gaya = df.style.format({"Skor": "{:.3f}"})
+    if gt_pos:
+        gaya = gaya.apply(lambda r: [SOROT if r.name == gt_pos[0] else ""] * len(r), axis=1)
+    st.dataframe(gaya, width="stretch", height=38 + 35 * k)
+
+
 def tampil_top_k(skor: dict, k: int, kolom_judul: str, target: int | None = None) -> None:
     """Empat daftar rekomendasi dalam kisi 2x2. Jawaban benar, kalau ada, disorot."""
     urutan = list(LABEL)
@@ -100,13 +113,72 @@ def tampil_top_k(skor: dict, k: int, kolom_judul: str, target: int | None = None
         for kol, m in zip((kiri, kanan), baris):
             with kol:
                 st.markdown(f"**{LABEL[m]}**")
-                idx = top_k(skor[m], k)
-                df = tabel_video(idx, kolom_judul, skor[m])
-                gt_pos = [p for p, i in enumerate(idx, 1) if i == target]
-                gaya = df.style.format({"Skor": "{:.3f}"})
-                if gt_pos:
-                    gaya = gaya.apply(lambda r: [SOROT if r.name == gt_pos[0] else ""] * len(r), axis=1)
-                st.dataframe(gaya, width="stretch", height=38 + 35 * k)
+                tampil_rekomendasi(skor[m], k, kolom_judul, target)
+
+
+def penyusun_riwayat(kunci: str, kolom_judul: str) -> list[int]:
+    """Pemilih course dan video untuk menyusun riwayat tontonan sendiri.
+
+    Riwayat disimpan di st.session_state[kunci]. Tiap tab memakai kunci sendiri,
+    jadi riwayat dan widget-nya tidak saling memengaruhi.
+    """
+    if kunci not in st.session_state:
+        st.session_state[kunci] = []
+
+    kursus = (KATALOG.groupby("course_id")
+              .agg(en=("course_en", "first"), zh=("course_zh", "first"), n=("video_id", "size"))
+              .sort_values("n", ascending=False))
+    course_awal = KATALOG.at[int(USERS.loc[USERS["user_id"] == info["user_studi_kasus"],
+                                           "target"].iloc[0]), "course_id"]
+
+    def tambah(i: int) -> None:
+        st.session_state[kunci].append(i)
+
+    def hapus_terakhir() -> None:
+        if st.session_state[kunci]:
+            st.session_state[kunci].pop()
+
+    def kosongkan() -> None:
+        st.session_state[kunci] = []
+
+    def isi_contoh() -> None:
+        r = USERS.loc[USERS["user_id"] == info["user_studi_kasus"]].iloc[0]
+        st.session_state[kunci] = [int(x) for x in r["riwayat"]]
+
+    kiri, kanan = st.columns([2, 3])
+    with kiri:
+        cid = st.selectbox(
+            f"Course ({len(kursus)} tersedia)", kursus.index.tolist(),
+            index=kursus.index.get_loc(course_awal) if course_awal in kursus.index else 0,
+            format_func=lambda c: f"{kursus.at[c, 'en']} · {kursus.at[c, 'zh']} ({kursus.at[c, 'n']} video)",
+            key=f"{kunci}_course",
+        )
+        video = KATALOG[KATALOG["course_id"] == cid]
+        video = video.iloc[sorted(range(len(video)), key=lambda i: chapter_key(video.iloc[i]["chapter"]))]
+        vid = st.selectbox(
+            "Video", video.index.tolist(),
+            format_func=lambda i: (f"{KATALOG.at[i, 'chapter'] or '-'}  {KATALOG.at[i, kolom_judul]}"
+                                   + ("  [cold]" if KATALOG.at[i, "cold"] else "")),
+            key=f"{kunci}_video_{cid}",
+        )
+
+        b1, b2, b3 = st.columns(3)
+        b1.button("Tambahkan", on_click=tambah, args=(int(vid),), key=f"{kunci}_tambah",
+                  width="stretch", type="primary")
+        b2.button("Hapus terakhir", on_click=hapus_terakhir, key=f"{kunci}_hapus", width="stretch")
+        b3.button("Kosongkan", on_click=kosongkan, key=f"{kunci}_kosongkan", width="stretch")
+        st.button(f"Pakai riwayat user {info['user_studi_kasus']}", on_click=isi_contoh,
+                  key=f"{kunci}_contoh", width="stretch",
+                  help="Tujuh video dari studi kasus di presentasi. Jawaban benarnya disembunyikan.")
+
+    riwayat = st.session_state[kunci]
+    with kanan:
+        st.markdown(f"**Riwayat saat ini** · {len(riwayat)} video")
+        if riwayat:
+            st.dataframe(tabel_video(riwayat, kolom_judul), width="stretch")
+        else:
+            st.caption("Belum ada video. Pilih course dan video di sebelah kiri, lalu tekan Tambahkan.")
+    return riwayat
 
 
 with st.sidebar:
@@ -146,7 +218,22 @@ st.caption(
     f"{s['n_users_test']} user test."
 )
 
-tab_test, tab_sendiri = st.tabs(["User dari data test", "Susun riwayat sendiri"])
+tab_coba, tab_test, tab_sendiri = st.tabs(
+    ["Coba rekomendasi", "User dari data test", "Susun riwayat sendiri"])
+
+with tab_coba:
+    st.markdown(
+        "Pilih video satu per satu sesuai urutan menonton. Video yang terakhir "
+        "ditambahkan dianggap paling baru, lalu sistem menebak video berikutnya."
+    )
+    riwayat = penyusun_riwayat("riwayat_coba", kolom_judul)
+
+    if riwayat:
+        st.subheader(f"{k} rekomendasi teratas")
+        st.caption(f"Dihitung oleh {LABEL['delta']} dengan δ_max = {str(delta).replace('.', ',')}, "
+                   "model usulan paper.")
+        skor = exclude_seen(SASREC[f"delta_{delta}"].scores(riwayat), riwayat, MAX_LEN)
+        tampil_rekomendasi(skor, k, kolom_judul)
 
 with tab_test:
     saring = st.radio("Tampilkan user yang jawaban benarnya", ["semua", "video cold", "video warm"],
@@ -261,56 +348,9 @@ with tab_sendiri:
         "Pilih video satu per satu sesuai urutan menonton. Video yang terakhir "
         "ditambahkan dianggap paling baru, dan keempat model menebak video berikutnya."
     )
-    if "riwayat" not in st.session_state:
-        st.session_state.riwayat = []
+    riwayat = penyusun_riwayat("riwayat", kolom_judul)
 
-    kursus = (KATALOG.groupby("course_id")
-              .agg(en=("course_en", "first"), zh=("course_zh", "first"), n=("video_id", "size"))
-              .sort_values("n", ascending=False))
-    course_awal = KATALOG.at[int(USERS.loc[USERS["user_id"] == info["user_studi_kasus"],
-                                           "target"].iloc[0]), "course_id"]
-
-    kiri, kanan = st.columns([2, 3])
-    with kiri:
-        cid = st.selectbox(
-            f"Course ({len(kursus)} tersedia)", kursus.index.tolist(),
-            index=kursus.index.get_loc(course_awal) if course_awal in kursus.index else 0,
-            format_func=lambda c: f"{kursus.at[c, 'en']} · {kursus.at[c, 'zh']} ({kursus.at[c, 'n']} video)",
-        )
-        video = KATALOG[KATALOG["course_id"] == cid]
-        video = video.iloc[sorted(range(len(video)), key=lambda i: chapter_key(video.iloc[i]["chapter"]))]
-        vid = st.selectbox(
-            "Video", video.index.tolist(),
-            format_func=lambda i: (f"{KATALOG.at[i, 'chapter'] or '-'}  {KATALOG.at[i, kolom_judul]}"
-                                   + ("  [cold]" if KATALOG.at[i, "cold"] else "")),
-        )
-
-        def tambah():
-            st.session_state.riwayat.append(int(vid))
-
-        def isi_contoh():
-            r = USERS.loc[USERS["user_id"] == info["user_studi_kasus"]].iloc[0]
-            st.session_state.riwayat = [int(x) for x in r["riwayat"]]
-
-        b1, b2, b3 = st.columns(3)
-        b1.button("Tambahkan", on_click=tambah, width="stretch", type="primary")
-        b2.button("Hapus terakhir", width="stretch",
-                  on_click=lambda: st.session_state.riwayat.pop() if st.session_state.riwayat else None)
-        b3.button("Kosongkan", width="stretch",
-                  on_click=lambda: st.session_state.riwayat.clear())
-        st.button(f"Pakai riwayat user {info['user_studi_kasus']}", on_click=isi_contoh,
-                  width="stretch",
-                  help="Tujuh video dari studi kasus di presentasi. Jawaban benarnya disembunyikan.")
-
-    with kanan:
-        st.markdown(f"**Riwayat saat ini** · {len(st.session_state.riwayat)} video")
-        if st.session_state.riwayat:
-            st.dataframe(tabel_video(st.session_state.riwayat, kolom_judul), width="stretch")
-        else:
-            st.caption("Belum ada video. Pilih course dan video di sebelah kiri, lalu tekan Tambahkan.")
-
-    if st.session_state.riwayat:
-        riwayat = st.session_state.riwayat
+    if riwayat:
         skor = skor_semua(riwayat, delta)
 
         st.subheader("Skor tiap model untuk riwayat ini")

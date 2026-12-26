@@ -132,14 +132,20 @@ depan, user yang disampel adalah user yang riwayatnya memang tercakup.
 
 ## Aplikasi Streamlit
 
-Keempat model dibandingkan pada input yang sama, dalam dua tab:
+Aplikasinya punya tiga tab:
 
+- **Coba rekomendasi.** Susun riwayat tontonan sendiri dari course dan video mana pun,
+  lalu tampil K rekomendasi teratas dari satu model saja, SASRec + trainable delta,
+  dalam satu tabel berisi skor, judul, course, dan status cold/warm.
 - **User dari data test.** Pilih satu dari 511 user test. Tampil riwayat tontonannya,
   video yang benar-benar ditonton berikutnya, lalu untuk tiap model: peringkat dan skor
   video itu, HR@K, NDCG@K beserta perhitungannya, dan K rekomendasi teratas. User studi
   kasus `U_7139166` terpilih sebagai bawaan.
 - **Susun riwayat sendiri.** Pilih course lalu video satu per satu sesuai urutan
   menonton; keempat model langsung menebak video berikutnya beserta skornya.
+
+Tab kedua dan ketiga membandingkan keempat model pada input yang sama. Riwayat di
+tab pertama dan ketiga disimpan terpisah.
 
 Di samping, `δ_max` bisa diganti antara 0,2 dan 0,5, K antara 5 dan 20, dan judul
 ditampilkan dalam terjemahan Inggris atau Mandarin asli.
