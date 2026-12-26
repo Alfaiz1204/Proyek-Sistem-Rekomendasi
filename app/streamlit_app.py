@@ -157,8 +157,10 @@ def penyusun_riwayat(kunci: str, kolom_judul: str) -> list[int]:
         video = video.iloc[sorted(range(len(video)), key=lambda i: chapter_key(video.iloc[i]["chapter"]))]
         vid = st.selectbox(
             "Video", video.index.tolist(),
-            format_func=lambda i: (f"{KATALOG.at[i, 'chapter'] or '-'}  {KATALOG.at[i, kolom_judul]}"
-                                   + ("  [cold]" if KATALOG.at[i, "cold"] else "")),
+            format_func=lambda i: (f"{KATALOG.at[i, 'chapter'] or '-'}  "
+                                   f"[{'cold' if KATALOG.at[i, 'cold'] else 'warm'}]  "
+                                   f"{KATALOG.at[i, kolom_judul]}"),
+            help="cold: tidak pernah muncul di data training. warm: pernah muncul.",
             key=f"{kunci}_video_{cid}",
         )
 
