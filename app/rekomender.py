@@ -1,12 +1,7 @@
-"""Forward pass SASRec dan perhitungan skor rekomendasi, dalam numpy.
+"""Forward pass SASRec dan skor rekomendasi dalam numpy.
 
-Bobotnya diekspor dari model torch oleh src/export_app.py. Kode ini meniru
-src/models.py baris demi baris, termasuk kebiasaan SASRec asli yang menolkan
-posisi padding setelah tiap blok alih-alih memakai key_padding_mask. Karena
-itu panjang input harus tetap max_len dengan padding di kiri, sama seperti
-saat training: token padding ikut di-attend lewat bias key/value-nya.
-
-Kesamaan hasilnya dengan torch diperiksa saat ekspor untuk seluruh user test.
+Bobot diekspor oleh src/export_app.py. Input harus di-padding kiri sepanjang max_len,
+sama seperti saat training.
 """
 from __future__ import annotations
 
@@ -38,11 +33,7 @@ def _softmax(x: np.ndarray) -> np.ndarray:
 
 
 class SASRecNumpy:
-    """Satu varian SASRec yang sudah dilatih: random, content init, atau delta.
-
-    Ketiganya hanya berbeda di matriks embedding item; arsitektur transformer-nya
-    sama. Untuk mode delta, matriks yang disimpan sudah berupa e_i = c_i + d_i.
-    """
+    """Satu varian SASRec terlatih: random, content init, atau delta."""
 
     def __init__(self, path: Path):
         z = np.load(path)
@@ -94,10 +85,7 @@ class SASRecNumpy:
 
 
 def knn_scores(content: np.ndarray, seq, max_len: int) -> np.ndarray:
-    """Content-based KNN: cosine antara rata-rata konten riwayat dan tiap item.
-
-    `content` sudah dinormalisasi per baris, baris 0 (PAD) bernilai nol.
-    """
+    """Content-based KNN: cosine antara rata-rata konten riwayat dan tiap item."""
     s = np.asarray(seq, dtype=np.int64)[-max_len:]
     s = s[s > 0]
     user = content[s].mean(0)
@@ -108,11 +96,7 @@ def knn_scores(content: np.ndarray, seq, max_len: int) -> np.ndarray:
 
 
 def exclude_seen(logits: np.ndarray, seq, max_len: int) -> np.ndarray:
-    """Video yang sudah ditonton tidak boleh direkomendasikan lagi.
-
-    Sama dengan protokol evaluasi proyek: hanya max_len item terakhir yang
-    dikeluarkan, karena hanya itu yang dilihat model.
-    """
+    """Buang max_len video terakhir di riwayat dari kandidat."""
     out = logits.copy()
     out[np.asarray(seq, dtype=np.int64)[-max_len:]] = -np.inf
     out[0] = -np.inf

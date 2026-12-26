@@ -1,8 +1,5 @@
-"""Seluruh eksperimen utama: 4 model x 5 seed, disusun seperti Tabel 2 paper.
-
-Content-based KNN deterministik, jadi cukup dijalankan sekali (std = 0).
-Selain tabel, skrip ini juga menguji apakah selisih delta terhadap content init
-bertahan di luar ragam antar seed, lewat bootstrap berpasangan atas user test.
+"""Eksperimen utama: 4 model x 5 seed (Tabel 2 paper) dan uji bootstrap
+trainable delta terhadap content init.
 """
 from __future__ import annotations
 
@@ -52,9 +49,7 @@ def markdown_table(by_model: dict, k: int) -> str:
 def significance(ranks_by_model: dict, is_cold: np.ndarray, k: int) -> dict:
     """Bootstrap selisih NDCG delta terhadap content_init.
 
-    NDCG per sampel dirata-ratakan antar seed lebih dulu, lalu user test
-    di-resample. Jadi angka yang diuji adalah performa rata-rata model, bukan
-    performa satu seed yang kebetulan bagus.
+    NDCG per sampel dirata-ratakan antar seed lebih dulu.
     """
     if not {"delta", "content_init"} <= set(ranks_by_model):
         return {}
@@ -138,7 +133,6 @@ def main() -> None:
         timer.mark(mode)
 
         mean, std = aggregate(runs, f"ndcg@{eval_cfg.top_k}_cold")
-        # overall.write() mencetak tanpa merusak tampilan progress bar.
         overall.write(f"--> {mode}: NDCG@{eval_cfg.top_k} cold = {mean:.4f} +- {std:.3f}")
         if mode == "delta":
             overall.write(f"    norm delta item cold (harus 0) = "

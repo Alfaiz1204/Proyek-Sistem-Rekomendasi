@@ -1,11 +1,4 @@
-"""Uji cepat seluruh rantai kode dengan data sintetis.
-
-Tidak menyentuh data asli: semua berkas ditulis ke direktori sementara dan path
-di modul `data` di-patch. Selain memastikan tidak ada error, uji ini mengunci
-dua perilaku yang gampang rusak tanpa terlihat di metrik:
-
-  1. embedding item cold tidak boleh bergeser sedikit pun selama training,
-  2. norm koreksi delta tidak boleh melewati delta_max setelah diproyeksikan.
+"""Uji cepat seluruh pipeline dengan data sintetis.
 
 Jalankan: python smoke_test.py
 """
@@ -51,8 +44,7 @@ def check_parse_line() -> None:
     assert user == "U_1"
     assert events == [("V_a", 1000), ("V_c", 1300)], events
 
-    # Tanpa ambang: V_b terselip di antara dua V_a, jadi keduanya tidak
-    # berurutan dan dedup tidak menggabungkannya.
+    # Tanpa ambang: V_b memisahkan dua V_a, jadi tidak kena dedup.
     _, semua = parse_line(line, allowed=None, min_watch=0.0)
     assert [v for v, _ in semua] == ["V_a", "V_b", "V_a", "V_c"], semua
 
@@ -78,8 +70,7 @@ def make_synthetic(tmp: Path, seed: int = 0):
         # Awal periode test: masih item warm, 1900..1950.
         for t in sorted(rng.integers(1900, 1950, size=2)):
             rows.append((f"U_{u}", str(rng.choice(warm_items)), int(t)))
-        # Interaksi terakhir di 1990..2000, jauh di atas kuantil 90%, supaya
-        # item cold dijamin hanya muncul di periode test.
+        # Interaksi terakhir di 1990..2000 agar item cold hanya muncul di periode test.
         pool = cold_items if rng.random() < 0.5 else warm_items
         rows.append((f"U_{u}", str(rng.choice(pool)), int(rng.integers(1990, 2000))))
 
@@ -108,8 +99,7 @@ def main() -> None:
         tmp = Path(tmpdir)
         inter, cont, items = make_synthetic(tmp)
 
-        # Path di-patch di modul `data`, bukan di `config`, karena nama-nama itu
-        # sudah terikat saat import.
+        # Path di-patch di modul data karena sudah terikat saat import.
         data_mod.INTERACTIONS_PATH = inter
         data_mod.CONTENT_PATH = cont
         data_mod.CONTENT_ITEMS_PATH = items
@@ -157,8 +147,7 @@ def main() -> None:
                       f"mentok batas={res['delta_at_cap_pct_warm']:.1f}%, "
                       f"norm maks item cold={res['delta_norm_max_cold']:.1e}")
 
-        # Pada mode content_init, item cold juga tidak boleh bergeser: paper
-        # menyisipkan embedding kontennya ke model yang sudah selesai dilatih.
+        # Di mode content_init, embedding item cold juga tidak boleh bergeser.
         model, *_ = fit("content_init", 42, splits, cfg_model, device, 10)
         learned = model.item_emb.weight().detach().cpu().numpy()
         cold = splits.cold_mask
@@ -189,9 +178,7 @@ def main() -> None:
                     "item cold seharusnya punya skor berhingga di mode delta"
         print("item cold: -inf untuk random, berhingga untuk delta")
 
-        # Proyeksi norm. Uji versi lama memeriksa nilai yang sudah di-clamp
-        # terhadap batas clamp-nya sendiri, jadi mustahil gagal. Di sini
-        # normnya dipaksa lewat batas dulu, dan itu ikut diperiksa.
+        # Proyeksi norm: paksa norm melewati batas dulu, lalu cek hasil proyeksinya.
         model = SASRec(splits.n_items, cfg_model, splits.content, "delta")
         with torch.no_grad():
             model.item_emb.delta.normal_(0, 10.0)

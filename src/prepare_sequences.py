@@ -1,16 +1,6 @@
-"""Ubah user-video.json (3,18 GB, JSON Lines) jadi tabel interaksi.
+"""Ubah user-video.json menjadi tabel interaksi (user_id, item_id, ts).
 
-Format satu baris di berkas sumber:
-    {"seq": [{"video_id": "V_1", "segment": [{"local_start_time": 1588431144, ...}, ...]}, ...],
-     "user_id": "U_112"}
-
-Berkasnya tidak muat di RAM, jadi dibaca streaming. Reservoir sampling dipakai
-supaya sampel usernya seragam tanpa perlu tahu jumlah baris di muka dan tanpa
-membaca berkas sebesar itu dua kali.
-
-Luaran:
-    data/processed/interactions.parquet   kolom: user_id, item_id, ts
-    data/interim/item_ids.json            daftar video yang muncul di sampel
+Berkas dibaca streaming, lalu user disampel dengan reservoir sampling.
 """
 from __future__ import annotations
 
@@ -43,20 +33,8 @@ def load_allowed_items(path: Path) -> set:
 def parse_line(line: str, allowed: set | None = None, min_watch: float = 0.0):
     """Ambil (user_id, [(video_id, ts), ...]) dari satu baris JSONL.
 
-    Satu video bisa ditonton dalam beberapa segmen; waktu tonton paling awal
-    dipakai sebagai timestamp interaksi.
-
-    `allowed` menyaring video yang tidak punya metadata konten, dan penyaringan
-    itu memang harus terjadi di sini, sebelum user disampel. Kalau disaring
-    belakangan, sebagian besar sequence jadi bolong.
-
-    `min_watch` membuang interaksi yang terlalu pendek untuk disebut menonton.
-    Durasinya dijumlahkan dari start_point/end_point tiap segmen, jadi yang
-    diukur adalah berapa detik materi yang benar-benar dilalui. Tanpa ambang
-    ini, median tontonan di MOOCCubeX hanya 5 detik dan 82% interaksi di bawah
-    10 detik - sebagian besar "interaksi" sebenarnya klik yang langsung
-    ditinggalkan. Paper menyaring hal yang sama di datasetnya (Zvuk >60 detik,
-    Beauty rating >= 4, Bagian 4.1.1).
+    Video di luar `allowed` dibuang, begitu juga tontonan yang total durasinya
+    (end_point - start_point) tidak lebih dari `min_watch` detik.
     """
     try:
         rec = json.loads(line)

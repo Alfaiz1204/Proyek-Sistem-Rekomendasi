@@ -1,13 +1,6 @@
-"""Pembagian data dan Dataset PyTorch, mengikuti paper Bagian 4.1.2.
+"""Pembagian data (paper Bagian 4.1.2) dan Dataset PyTorch.
 
-Global temporal split di kuantil 90% seluruh timestamp, k-core k=3 hanya pada
-train/validation, 10% user acak jadi validation, interaksi terakhir jadi ground
-truth dan sisanya jadi input.
-
-Item cold di sini berarti video yang tidak pernah muncul di periode train.
-Definisi itu harus lahir dari split temporal: kalau interaksi dibuang acak lalu
-disebut cold, model sudah pernah melihat itemnya saat training dan angka
-cold-start-nya palsu.
+Split temporal di kuantil 90%; item cold adalah video yang tidak muncul di periode train.
 """
 from __future__ import annotations
 
@@ -63,8 +56,7 @@ def build_splits(cfg=data_cfg, max_len: int = 64) -> Splits:
     df = df.sort_values(["user_id", "ts"], kind="mergesort").reset_index(drop=True)
 
     boundary = df["ts"].quantile(cfg.test_quantile)
-    # k-core sengaja tidak menyentuh data test: kalau ikut disaring, item cold
-    # justru terbuang, padahal item itulah objek penelitiannya.
+    # k-core hanya di train agar item cold di test tidak ikut terbuang.
     train_df = _k_core(df[df["ts"] < boundary], cfg.k_core)
     test_df = df[df["ts"] >= boundary]
     if train_df.empty:
@@ -74,9 +66,7 @@ def build_splits(cfg=data_cfg, max_len: int = 64) -> Splits:
     test_items = set(test_df["item_id"].unique())
     cold_items = test_items - train_items
 
-    # Item cold tetap masuk kosakata supaya model berbasis konten bisa
-    # merekomendasikannya saat evaluasi. Yang mengatur siapa boleh dilatih dan
-    # siapa boleh muncul di kandidat adalah cold_mask, dipakai di train.py.
+    # Item cold tetap masuk kosakata; cold_mask yang mengatur pelatihan dan kandidat.
     vocab = sorted(train_items | test_items)
     item2idx = {item: i + 1 for i, item in enumerate(vocab)}  # 0 = PAD
     n_items = len(vocab) + 1
@@ -100,7 +90,6 @@ def build_splits(cfg=data_cfg, max_len: int = 64) -> Splits:
     rng = np.random.default_rng(cfg.seed)
     users = sorted(train_by_user.index)
     n_val = max(1, int(len(users) * cfg.val_user_frac))
-    # Disampel lewat indeks, bukan lewat array string, supaya aman untuk dtype object.
     val_idx = rng.choice(len(users), size=n_val, replace=False)
     val_users = {users[i] for i in val_idx}
 
@@ -115,14 +104,13 @@ def build_splits(cfg=data_cfg, max_len: int = 64) -> Splits:
             train_seqs.append(seq)
     train_seqs = [s for s in train_seqs if len(s) >= 2]
 
-    # Input test = seluruh riwayat sebelum interaksi terakhir, yaitu periode
-    # train ditambah awal periode test.
+    # Input test = riwayat train + awal periode test; target = interaksi terakhir.
     test_by_user = test_df.groupby("user_id")["item_id"].apply(list)
     test_inputs, test_targets, test_is_cold, test_users = [], [], [], []
     for user, items in test_by_user.items():
         history = train_by_user.get(user)
         if history is None or len(history) == 0:
-            continue  # user baru tanpa riwayat, di luar cakupan masalah item cold start
+            continue  # user baru tanpa riwayat train
         earlier = np.array([item2idx[i] for i in items[:-1]], dtype=np.int64)
         full_input = np.concatenate([history, earlier])[-max_len:]
         if len(full_input) == 0:
@@ -160,8 +148,6 @@ def build_splits(cfg=data_cfg, max_len: int = 64) -> Splits:
         test_is_cold=np.array(test_is_cold, dtype=bool),
         cold_mask=cold_mask,
         item_train_freq=item_train_freq,
-        # Indeks model dipetakan balik ke video_id supaya hasil rekomendasi bisa
-        # ditelusuri ke video aslinya, bukan cuma berupa angka.
         idx2item=[None] + vocab,
         test_users=test_users,
         stats=stats,

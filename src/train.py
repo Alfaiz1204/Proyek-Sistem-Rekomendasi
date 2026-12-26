@@ -1,9 +1,4 @@
-"""Training dan evaluasi satu kombinasi (mode, seed).
-
-Hyperparameter mengikuti paper Bagian 4.1.3: full cross-entropy, batch 128,
-Adam lr 1e-3, 2 blok transformer, 1 attention head, dropout 0.3, dim 128.
-Early stopping memakai NDCG@10 pada validation.
-"""
+"""Training dan evaluasi satu kombinasi (mode, seed)."""
 from __future__ import annotations
 
 import argparse
@@ -37,7 +32,7 @@ def set_seed(seed: int) -> None:
 
 
 def get_splits(max_len: int, rebuild: bool = False):
-    """Split di-cache karena dipakai ulang oleh semua mode dan seed."""
+    """Muat split dari cache, atau bangun ulang kalau belum ada."""
     if SPLITS_CACHE.exists() and not rebuild:
         with SPLITS_CACHE.open("rb") as fh:
             return pickle.load(fh)
@@ -49,9 +44,7 @@ def get_splits(max_len: int, rebuild: bool = False):
 
 def fit(mode: str, seed: int, splits, cfg=model_cfg, device: str = "cuda",
         top_k: int = 10):
-    """Latih sampai early stopping, kembalikan model terbaik beserta perangkat
-    evaluasinya. Dipisah dari pelaporan metrik supaya pemanggilnya bebas memilih
-    mau ringkasan atau rank per sampel."""
+    """Latih sampai early stopping; kembalikan model terbaik dan data evaluasinya."""
     set_seed(seed)
 
     model = SASRec(splits.n_items, cfg,
@@ -69,17 +62,10 @@ def fit(mode: str, seed: int, splits, cfg=model_cfg, device: str = "cuda",
 
     cold = torch.from_numpy(splits.cold_mask).to(device)
 
-    # Item cold dikeluarkan dari penyebut softmax, di semua mode. Di paper
-    # (Bagian 3.2) embedding konten item cold disisipkan ke model yang sudah
-    # selesai dilatih, jadi item itu memang tidak pernah menerima gradien.
-    # Kalau ikut jadi negative sample, skornya tertekan tiap batch dan metrik
-    # cold-nya runtuh; menyamakan penyebut juga membuat loss keempat mode
-    # dihitung atas kandidat yang sama.
+    # Item cold tidak ikut dalam softmax saat training (paper Bagian 3.2).
     forbid_train = cold
 
-    # Saat evaluasi, hanya SASRec biasa yang dilarang menyentuh item cold -
-    # embeddingnya masih acak, tidak pernah dilatih dan tidak punya konten.
-    # Inilah yang menghasilkan baris 0.0000 di kolom cold Tabel 2 paper.
+    # Saat evaluasi, hanya SASRec biasa yang tidak bisa merekomendasikan item cold.
     forbid_eval = cold if mode == "random" else None
 
     use_amp = cfg.amp and device == "cuda"
@@ -140,7 +126,7 @@ def fit(mode: str, seed: int, splits, cfg=model_cfg, device: str = "cuda",
         meta["delta_norm_mean_warm"] = float(norms[warm].mean())
         meta["delta_at_cap_pct_warm"] = float(
             100.0 * np.mean(norms[warm] >= cfg.max_delta_norm - 1e-6))
-        # Harus tepat 0.0. Kalau tidak, item cold ikut menerima gradien.
+        # harus 0.0: item cold tidak boleh menerima gradien
         meta["delta_norm_max_cold"] = float(norms[splits.cold_mask].max())
 
     return model, forbid_eval, test_loader, use_amp, meta

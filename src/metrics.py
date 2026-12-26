@@ -1,9 +1,4 @@
-"""HR@K dan NDCG@K, dipecah antara ground truth cold dan warm.
-
-Tiap sampel hanya punya satu item relevan (next-item prediction), jadi
-    HR@K   = 1 kalau rank <= K
-    NDCG@K = 1 / log2(rank + 1) kalau rank <= K, selain itu 0
-"""
+"""HR@K dan NDCG@K, dipisah untuk ground truth cold dan warm."""
 from __future__ import annotations
 
 import numpy as np
@@ -22,14 +17,10 @@ def rank_targets(model, loader: DataLoader, device: str,
                  forbid_items: torch.Tensor | None = None,
                  exclude_seen: bool = True,
                  amp: bool = False) -> np.ndarray:
-    """Rank (mulai dari 1) item ground truth tiap sampel.
+    """Peringkat (mulai dari 1) item ground truth tiap sampel.
 
-    forbid_items : mask bool [n_items]; item ber-True tidak boleh direkomendasikan.
-    exclude_seen : keluarkan item yang sudah ada di riwayat input dari kandidat.
-                   Paper memakai default Replay dan tidak menyebut hal ini;
-                   di sini berlaku seragam untuk keempat model, jadi
-                   perbandingan antar model tetap setara, tapi angka absolutnya
-                   tidak bisa langsung disandingkan dengan Tabel 2 paper.
+    forbid_items : mask bool [n_items]; item bernilai True tidak boleh direkomendasikan.
+    exclude_seen : buang item yang sudah ada di riwayat input dari kandidat.
     """
     model.eval()
     all_ranks = []
@@ -84,15 +75,7 @@ def ndcg_per_sample(ranks: np.ndarray, k: int = 10) -> np.ndarray:
 
 def bootstrap_diff(ndcg_a: np.ndarray, ndcg_b: np.ndarray, n_boot: int = 10_000,
                    seed: int = 0) -> dict:
-    """Selang kepercayaan 95% selisih NDCG dua model, lewat bootstrap.
-
-    Kedua argumen adalah NDCG per sampel (sudah dirata-ratakan antar seed) dan
-    harus sejajar: indeks ke-i merujuk user test yang sama. Karena selisihnya
-    dihitung berpasangan, ragam antar user tidak ikut membesarkan selangnya.
-
-    p_one_sided adalah proporsi resample yang selisihnya <= 0, jadi bisa dibaca
-    sebagai peluang temuan "a lebih baik dari b" muncul hanya karena kebetulan.
-    """
+    """Bootstrap berpasangan selisih NDCG dua model (CI 95% dan p satu arah)."""
     rng = np.random.default_rng(seed)
     diff = ndcg_a - ndcg_b
     idx = rng.integers(0, len(diff), size=(n_boot, len(diff)))

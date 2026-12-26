@@ -44,14 +44,19 @@ Pembahasan lengkap beserta keterbatasannya ada di [results/TEMUAN.md](results/TE
 
 ## Prasyarat
 
-Wajib Python 3.10 64-bit. Python 3.8 32-bit yang ada di PATH tidak bisa dipakai: torch
-tidak tersedia untuk Windows 32-bit dan batas memori prosesnya tidak cukup.
+Python 3.10 atau lebih baru, 64-bit. GPU NVIDIA disarankan untuk training; tanpa GPU
+pipeline tetap berjalan di CPU, hanya lebih lambat.
 
 ```powershell
-$PY = "$env:LOCALAPPDATA\Programs\Python\Python310\python.exe"
-& $PY -c "import torch; print(torch.__version__, torch.cuda.is_available())"
-& $PY -m pip install -r requirements.txt   # kalau pindah mesin
+python -m venv .venv
+.\.venv\Scripts\Activate.ps1
+pip install -r requirements.txt -r app/requirements.txt
+python -c "import torch; print(torch.__version__, torch.cuda.is_available())"
 ```
+
+`pip install torch` di Windows memasang versi CPU. Untuk versi CUDA, pakai perintah dari
+[pytorch.org/get-started/locally](https://pytorch.org/get-started/locally/).
+Hanya ingin menjalankan aplikasi? Cukup `pip install -r app/requirements.txt`.
 
 ## Data
 
@@ -87,19 +92,18 @@ sweep. Aman diulang: tiap tahap menimpa luarannya, bukan menumpuk.
 Kalau mau per tahap:
 
 ```powershell
-$PY = "$env:LOCALAPPDATA\Programs\Python\Python310\python.exe"
 cd src
 
-& $PY build_content.py --texts-only --items-from nonexistent  # 0. teks semua video
-& $PY prepare_sequences.py                                    # 1. sampling user
-& $PY build_content.py                                        # 2. encode E5 + PCA
-& $PY smoke_test.py                                           # 3. uji rantai kode
-& $PY run_all.py --rebuild-splits                             # 4. Tabel 2, δ=0,5
-& $PY sweep_delta.py                                          # 5. Gambar 3
-& $PY run_all.py --max-delta-norm 0.2 --tag _terbaik          # 6. Tabel 2, δ terbaik
-& $PY analysis.py --max-delta-norm 0.2                        # 7. Gambar 4 dan 5
-& $PY plots.py                                                #    render grafik
-& $PY case_study.py --max-delta-norm 0.2                      # 8. studi kasus satu user
+python build_content.py --texts-only --items-from nonexistent  # 0. teks semua video
+python prepare_sequences.py                                    # 1. sampling user
+python build_content.py                                        # 2. encode E5 + PCA
+python smoke_test.py                                           # 3. uji rantai kode
+python run_all.py --rebuild-splits                             # 4. Tabel 2, δ=0,5
+python sweep_delta.py                                          # 5. Gambar 3
+python run_all.py --max-delta-norm 0.2 --tag _terbaik          # 6. Tabel 2, δ terbaik
+python analysis.py --max-delta-norm 0.2                        # 7. Gambar 4 dan 5
+python plots.py                                                #    render grafik
+python case_study.py --max-delta-norm 0.2                      # 8. studi kasus satu user
 ```
 
 **Langkah 0 tidak boleh dilewati.** Daftar video bermetadata dipakai langkah 1 untuk
@@ -132,6 +136,8 @@ depan, user yang disampel adalah user yang riwayatnya memang tercakup.
 
 ## Aplikasi Streamlit
 
+Versi daring: **https://proyek-sistem-rekomendasi-kel10.streamlit.app/**
+
 Aplikasinya punya tiga tab:
 
 - **Coba rekomendasi.** Susun riwayat tontonan sendiri dari course dan video mana pun,
@@ -153,7 +159,7 @@ ditampilkan dalam terjemahan Inggris atau Mandarin asli.
 Menjalankan di laptop, dari akar repo:
 
 ```powershell
-& $PY -m streamlit run app/streamlit_app.py
+python -m streamlit run app/streamlit_app.py
 ```
 
 **Aplikasi tidak memakai torch.** Torch versi Linux yang dipasang Streamlit Cloud ikut
@@ -181,8 +187,8 @@ model berubah. Butuh GPU dan koneksi internet saat pertama kali, ±5 menit:
 
 ```powershell
 cd src
-& $PY translate_titles.py   # sekali saja; hasilnya di-cache di data/interim/
-& $PY export_app.py         # latih 4 varian SASRec, ekspor, verifikasi numpy vs torch
+python translate_titles.py   # sekali saja; hasilnya di-cache di data/interim/
+python export_app.py         # latih 4 varian SASRec, ekspor, verifikasi numpy vs torch
 ```
 
 `translate_titles.py` memuat model dari cabang `refs/pr/12` di Hugging Face, yaitu
@@ -226,8 +232,8 @@ setiap batch. Di `train.py` item cold dikeluarkan dari penyebut softmax, dan
 terhadap `d_i` jadi murni tangensial begitu normnya melewati batas, sehingga `‖d_i‖`
 hanya bisa tumbuh dan item yang sekali mentok terkunci di batas sampai training selesai.
 
-**Tontonan di bawah 60 detik dibuang.** Median tontonan di MOOCCubeX hanya 5 detik dan
-82% interaksi di bawah 10 detik, jadi tanpa ambang ini sebagian besar "interaksi"
+**Tontonan di bawah 60 detik dibuang.** Median tontonan di MOOCCubeX hanya 5 detik, dan
+91,0% dari 21,3 juta entri tontonan berdurasi ≤ 10 detik, jadi tanpa ambang ini sebagian besar "interaksi"
 sebenarnya klik yang langsung ditinggalkan. Paper menyaring hal yang sama di datasetnya
 (Zvuk > 60 detik, Beauty rating ≥ 4, Bagian 4.1.1). Durasinya dijumlahkan dari
 `start_point`/`end_point` tiap segmen. Ambangnya diatur di `DataConfig.min_watch_seconds`.

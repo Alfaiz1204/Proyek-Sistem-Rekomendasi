@@ -1,10 +1,4 @@
-"""Demo rekomendasi video kuliah MOOCCubeX untuk masalah item cold start.
-
-Tab pertama memberi rekomendasi dari satu model, SASRec dengan trainable delta,
-untuk riwayat yang disusun sendiri. Dua tab berikutnya membandingkan empat model
-dari paper Let It Go? Not Quite (Pembek et al., RecSys '25) berdampingan pada
-input yang sama: Content-based KNN, SASRec, SASRec dengan inisialisasi konten,
-dan SASRec dengan trainable delta.
+"""Aplikasi Streamlit rekomendasi video kuliah MOOCCubeX untuk item cold start.
 
 Jalankan dari akar repo:
     streamlit run app/streamlit_app.py
@@ -58,11 +52,7 @@ COLD[KATALOG.index.to_numpy()] = KATALOG["cold"].to_numpy()
 
 
 def skor_semua(seq: list[int], delta: float) -> dict[str, np.ndarray]:
-    """Skor seluruh katalog dari keempat model, video yang sudah ditonton dibuang.
-
-    SASRec biasa dilarang menyentuh item cold: embeddingnya acak dan tidak
-    pernah dilatih, sama seperti perlakuan di eksperimen.
-    """
+    """Skor seluruh katalog dari keempat model; video yang sudah ditonton dibuang."""
     mentah = {
         "content_knn": knn_scores(KONTEN, seq, MAX_LEN),
         "random": SASREC["random"].scores(seq, forbid=COLD),
@@ -117,10 +107,9 @@ def tampil_top_k(skor: dict, k: int, kolom_judul: str, target: int | None = None
 
 
 def penyusun_riwayat(kunci: str, kolom_judul: str) -> list[int]:
-    """Pemilih course dan video untuk menyusun riwayat tontonan sendiri.
+    """Pemilih course dan video untuk menyusun riwayat.
 
-    Riwayat disimpan di st.session_state[kunci]. Tiap tab memakai kunci sendiri,
-    jadi riwayat dan widget-nya tidak saling memengaruhi.
+    Riwayat disimpan di st.session_state[kunci], terpisah untuk tiap tab.
     """
     if kunci not in st.session_state:
         st.session_state[kunci] = []

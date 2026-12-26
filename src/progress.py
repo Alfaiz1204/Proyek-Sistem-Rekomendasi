@@ -16,12 +16,7 @@ def bar(total, desc: str, unit: str = "it", **kw) -> tqdm:
 
 
 def file_bar(path: Path, desc: str) -> tqdm:
-    """Progress diukur dari byte, bukan baris.
-
-    Dipakai untuk JSON Lines yang jumlah barisnya tidak diketahui di muka
-    (user-video.json 3,18 GB); menghitung barisnya lebih dulu berarti membaca
-    file sebesar itu dua kali.
-    """
+    """Progress berdasarkan byte, untuk file JSON Lines yang besar."""
     return tqdm(total=path.stat().st_size, desc=desc, unit="B", unit_scale=True,
                 unit_divisor=1024, bar_format=BAR, file=sys.stdout,
                 dynamic_ncols=True)

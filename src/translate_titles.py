@@ -1,18 +1,6 @@
-"""Terjemahkan judul video dan nama course MOOCCubeX dari Mandarin ke Inggris.
+"""Terjemahkan judul video dan nama course dari Mandarin ke Inggris untuk aplikasi.
 
-Dipakai aplikasi Streamlit supaya penonton yang tidak membaca Mandarin tetap
-bisa mengikuti isi rekomendasinya. Terjemahannya mesin (Helsinki-NLP
-opus-mt-zh-en) dan tidak selalu tepat, jadi judul aslinya tetap disimpan dan
-ditampilkan berdampingan.
-
-Yang diterjemahkan adalah potongan judul yang unik, bukan judul utuh. Nama bab
-seperti "第15章 轴" muncul di puluhan video, jadi cukup diterjemahkan sekali.
-Hasilnya disimpan sebagai cache, sehingga menjalankan ulang hanya
-menerjemahkan potongan yang belum ada.
-
-Luaran:
-    data/interim/terjemahan_zh_en.json   cache potongan teks -> terjemahan
-    data/interim/katalog_video.json      metadata tiap video, Mandarin + Inggris
+Model: Helsinki-NLP/opus-mt-zh-en. Hasilnya di-cache per potongan judul.
 """
 from __future__ import annotations
 
@@ -40,12 +28,7 @@ CJK = re.compile(r"[㐀-鿿]")
 
 
 def load_meta(course_path: Path, keep: set[str]) -> dict:
-    """Metadata tiap video di katalog model.
-
-    Aturannya sama dengan build_content.build_texts(): video yang muncul di
-    beberapa course diambil dari course pertama, jadi judul di aplikasi sama
-    dengan teks yang dulu di-encode E5.
-    """
+    """Metadata tiap video, aturannya sama dengan build_content.build_texts()."""
     meta: dict = {}
     with course_path.open("r", encoding="utf-8", errors="replace") as fh:
         for line in fh:
@@ -76,7 +59,7 @@ def translate(texts: list[str], model_name: str, revision: str, device: str,
     tokenizer = MarianTokenizer.from_pretrained(model_name, revision=revision)
     model = MarianMTModel.from_pretrained(model_name, revision=revision).to(device).eval()
 
-    # Diurutkan menurut panjang supaya padding dalam satu batch minimal.
+    # urutkan menurut panjang agar padding per batch minimal
     order = sorted(texts, key=len)
     out: dict = {}
     pbar = bar(len(order), "terjemahkan zh->en", unit="teks")
@@ -95,10 +78,7 @@ def translate(texts: list[str], model_name: str, revision: str, device: str,
 def main() -> None:
     ap = argparse.ArgumentParser(description=__doc__)
     ap.add_argument("--model", default="Helsinki-NLP/opus-mt-zh-en")
-    # Cabang main repo ini hanya punya pytorch_model.bin, dan transformers >= 4.50
-    # menolak memuatnya dengan torch < 2.6 karena CVE-2025-32434 di torch.load.
-    # refs/pr/12 adalah konversi safetensors dari SFconvertbot milik Hugging Face,
-    # yang dimuat tanpa pickle sama sekali.
+    # refs/pr/12 berisi bobot safetensors; cabang main hanya punya pytorch_model.bin.
     ap.add_argument("--revision", default="refs/pr/12")
     ap.add_argument("--device", default="cuda" if torch.cuda.is_available() else "cpu")
     ap.add_argument("--batch-size", type=int, default=64)

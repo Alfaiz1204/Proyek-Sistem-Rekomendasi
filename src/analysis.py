@@ -1,12 +1,7 @@
-"""Replikasi Gambar 4 dan Gambar 5 paper.
+"""Replikasi Gambar 4 dan 5 paper.
 
-Gambar 4 (Bagian 4.2.3): NDCG@10 terhadap proporsi item warm di input sequence.
-    Inisialisasi konten menolong bukan hanya ketika ground truth-nya cold, tapi
-    juga ketika riwayat user sendiri mengandung item cold.
-
-Gambar 5 (Bagian 4.2.4): NDCG@10 terhadap frekuensi item ground truth di train.
-    Perbaikan terbesar ada di item langka, lalu mengecil dan bertemu SASRec
-    biasa seiring item makin sering muncul.
+Gambar 4: NDCG@10 per proporsi item warm di input sequence.
+Gambar 5: NDCG@10 per frekuensi item ground truth di data train.
 """
 from __future__ import annotations
 
@@ -38,11 +33,7 @@ def input_warm_fraction(splits) -> np.ndarray:
 
 
 def bucket_table(ndcg_by_model: dict, values: np.ndarray, edges, labels) -> list:
-    """Rata-rata NDCG per bucket, satu kolom per model.
-
-    `values` menentukan bucket tiap sampel, `ndcg_by_model` berisi NDCG per
-    sampel yang sudah dirata-ratakan antar seed.
-    """
+    """Rata-rata NDCG per bucket, satu kolom per model."""
     rows = []
     idx = np.digitize(values, edges[1:-1], right=False)
     for b, label in enumerate(labels):
@@ -81,8 +72,7 @@ def main() -> None:
     ndcg_by_model = {}
     overall = bar(len(modes) * len(args.seeds), "analisis", unit="run", position=0)
     for mode in modes:
-        # Dirata-ratakan antar seed: bucket terkecil cuma berisi beberapa sampel,
-        # jadi hasil satu seed terlalu berisik untuk dibaca sebagai pola.
+        # rata-rata antar seed karena bucket kecil hanya berisi sedikit sampel
         per_seed = []
         for seed in args.seeds:
             overall.set_description(f"analisis [{mode} s{seed}]")
@@ -99,9 +89,7 @@ def main() -> None:
         print("  ", r)
     write_csv(rows, RESULTS_DIR / "fig5_by_gt_frequency.csv")
 
-    # Panel bawah Gambar 5: rasio terhadap SASRec biasa. Pada bucket cold
-    # SASRec bernilai 0 sehingga rasionya tak terdefinisi; di situ yang
-    # dilaporkan hanya selisih absolutnya.
+    # Rasio terhadap SASRec; di bucket cold SASRec = 0, jadi hanya selisihnya yang dipakai.
     rel_rows = []
     for r in rows:
         base = r["random"]

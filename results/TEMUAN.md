@@ -150,7 +150,7 @@ begitu normnya melewati batas, sehingga norm hanya bisa tumbuh dan item yang sek
 mentok terkunci di batas. Sekarang proyeksinya dilakukan setelah `opt.step()`.
 
 **Tontonan sangat pendek dulu dihitung sebagai interaksi.** Median tontonan di MOOCCubeX
-hanya 5 detik dan 82% interaksi di bawah 10 detik. Paper menyaring interaksi lemah di
+hanya 5 detik, dan 91,0% dari 21,3 juta entri tontonan berdurasi ≤ 10 detik. Paper menyaring interaksi lemah di
 datasetnya (Zvuk > 60 detik, Beauty rating ≥ 4); di sini ambangnya 60 detik materi yang
 dilalui, dihitung dari `start_point`/`end_point`. Interaksi turun dari 194.537 ke 67.151
 dan panjang sequence dari 21,7 ke 9,1, jadi lebih sebanding dengan dataset paper.

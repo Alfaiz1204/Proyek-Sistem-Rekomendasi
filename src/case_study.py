@@ -1,11 +1,6 @@
-"""Satu kasus nyata dari ujung ke ujung: riwayat user, skor, top-10, dan nilai metriknya.
+"""Studi kasus satu user test: riwayat, skor, top-10, dan nilai metriknya.
 
-Angka agregat di `table2.md` tidak memperlihatkan apa yang sebenarnya
-direkomendasikan model. Skrip ini melatih ketiga varian SASRec pada satu seed,
-memilih satu user test yang ground truth-nya item cold, lalu menulis seluruh
-jejaknya ke `results/studi_kasus.md`: video apa saja yang ditonton, skor tiap
-kandidat, di peringkat berapa jawabannya muncul, dan HR@10 serta NDCG@10 yang
-dihitung dari peringkat itu.
+Hasilnya ditulis ke results/studi_kasus.md.
 """
 from __future__ import annotations
 
@@ -28,7 +23,7 @@ MODES = (("random", "SASRec"),
 
 
 def load_titles() -> tuple[dict, dict]:
-    """Judul video dan nama course, dipungut kembali dari teks yang di-encode E5."""
+    """Judul video dan nama course dari item_text.jsonl."""
     judul, course = {}, {}
     for line in io.open(ITEM_TEXT_PATH, encoding="utf-8"):
         rec = json.loads(line)
@@ -40,9 +35,7 @@ def load_titles() -> tuple[dict, dict]:
 
 
 def pick_case(ranks: dict, is_cold: np.ndarray, inputs: list) -> int:
-    """Kasus yang paling jelas menunjukkan beda ketiga model: ground truth-nya
-    item cold, trainable delta menemukannya di peringkat atas, content init
-    melesat keluar top-10. Riwayat yang pendek dipilih supaya muat di slide."""
+    """Pilih user dengan ground truth cold yang paling jelas membedakan ketiga model."""
     for cond in (lambda: is_cold & (ranks["delta"] <= 3) & (ranks["content_init"] > 10),
                  lambda: is_cold & (ranks["delta"] <= 5) & (ranks["delta"] < ranks["content_init"]),
                  lambda: is_cold & (ranks["delta"] < ranks["content_init"])):

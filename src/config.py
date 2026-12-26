@@ -1,8 +1,4 @@
-"""Hyperparameter dan path, terpusat di satu tempat.
-
-Nilainya mengikuti Pembek et al., "Let It Go? Not Quite" (RecSys '25),
-Bagian 4.1.3, kecuali yang ditandai sebagai penyesuaian untuk MOOCCubeX.
-"""
+"""Path dan hyperparameter. Nilai default mengikuti paper Bagian 4.1.3."""
 from __future__ import annotations
 
 from dataclasses import dataclass
@@ -31,21 +27,18 @@ class ContentConfig:
     """Pembuatan embedding konten dari metadata course/video."""
 
     model_name: str = "intfloat/multilingual-e5-base"  # teks MOOCCubeX berbahasa Mandarin
-    max_text_len: int = 256  # cukup untuk judul video plus konteks course yang sudah dipotong
+    max_text_len: int = 256
     encode_batch_size: int = 64
-    target_dim: int = 128    # dimensi setelah PCA, disamakan dengan embedding SASRec
+    target_dim: int = 128    # dimensi setelah PCA, sama dengan hidden_dim SASRec
 
 
 @dataclass
 class DataConfig:
     """Sampling user, penyaringan, dan pembagian data."""
 
-    n_users: int = 20_000   # di atas jumlah user yang tersedia, jadi praktis mengambil semuanya
+    n_users: int = 20_000   # melebihi jumlah user yang layak, jadi semua terambil
     min_seq_len: int = 5
-    # Ambang detik materi yang ditonton agar satu tontonan dihitung sebagai
-    # interaksi positif. Setara penyaringan interaksi lemah di paper (Zvuk
-    # >60 detik, Beauty rating >= 4). Lihat parse_line() di prepare_sequences.py.
-    min_watch_seconds: float = 60.0
+    min_watch_seconds: float = 60.0  # durasi tonton minimal agar dihitung interaksi
     k_core: int = 3              # hanya pada train/validation (paper 4.1.1)
     test_quantile: float = 0.90  # batas global temporal split (paper 4.1.2)
     val_user_frac: float = 0.10
@@ -67,14 +60,13 @@ class ModelConfig:
     max_epochs: int = 100
     patience: int = 5            # early stopping pada NDCG@10 validation
     max_delta_norm: float = 0.5  # delta_max; 0.5 berarti cosine similarity minimum 0.87
-    amp: bool = True             # autocast bf16, penting di GPU 6 GB
+    amp: bool = True             # autocast bf16
 
 
 @dataclass
 class EvalConfig:
     top_k: int = 10
-    # Nilai delta_max untuk sweep Gambar 3. Rentang 0.3-0.6 adalah yang
-    # direkomendasikan paper; ujung-ujungnya ikut diambil sebagai pembanding.
+    # nilai delta_max untuk sweep (Gambar 3)
     delta_sweep: tuple = (0.05, 0.1, 0.2, 0.3, 0.4, 0.5, 0.6, 0.7, 0.9)
 
 

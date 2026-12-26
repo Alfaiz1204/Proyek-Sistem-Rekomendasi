@@ -1,21 +1,6 @@
-"""Latih model untuk aplikasi Streamlit lalu ekspor bobotnya ke numpy.
+"""Latih model untuk aplikasi Streamlit dan ekspor bobotnya ke app/assets/ (numpy).
 
-Aplikasi sengaja tidak memakai torch: di Streamlit Cloud, torch versi Linux
-standar ikut menarik pustaka CUDA berukuran beberapa GB. Jadi model dilatih di
-sini dengan kode yang sama dengan eksperimen, bobotnya disimpan sebagai array
-numpy, lalu forward pass-nya dijalankan ulang oleh app/rekomender.py.
-
-Sebelum disimpan, peringkat dari numpy dibandingkan dengan torch untuk seluruh
-user test. Ekspor dibatalkan kalau hasilnya tidak sama.
-
-Luaran di app/assets/:
-    sasrec_<varian>.npz   bobot tiap varian SASRec
-    konten.npy            embedding konten ternormalisasi, untuk Content KNN
-    katalog.parquet       satu baris per video: judul Mandarin/Inggris, course, status cold
-    user_test.parquet     riwayat dan jawaban benar tiap user test
-    info.json             statistik data, metrik rata-rata tiap model, hasil verifikasi
-
-Butuh data/interim/katalog_video.json dari translate_titles.py.
+Sebelum disimpan, peringkat versi numpy dicek sama dengan torch untuk seluruh user test.
 """
 from __future__ import annotations
 
@@ -35,7 +20,7 @@ from train import fit, get_splits
 APP_DIR = ROOT / "app"
 ASSETS = APP_DIR / "assets"
 sys.path.insert(0, str(APP_DIR))
-import rekomender  # noqa: E402  (modul yang sama dengan yang dipakai aplikasi)
+import rekomender  # noqa: E402
 
 # (nama berkas, mode di train.py, delta_max)
 VARIANTS = [
@@ -44,7 +29,7 @@ VARIANTS = [
     ("delta_0.2", "delta", 0.2),
     ("delta_0.5", "delta", 0.5),
 ]
-CASE_USER = "U_7139166"  # user studi kasus di presentasi
+CASE_USER = "U_7139166"  # user studi kasus
 
 
 def to_np(t: torch.Tensor) -> np.ndarray:
@@ -92,13 +77,7 @@ def summarize(ranks: np.ndarray, is_cold: np.ndarray, k: int) -> dict:
 
 
 def referensi_eksperimen(seed: int) -> dict:
-    """Rata-rata 5 seed dari results/all_runs*.json, per delta_max.
-
-    Aplikasi hanya memuat model dari satu seed, dan satu seed bisa menyimpang:
-    pada delta_max 0,5, seed 42 adalah satu-satunya dari lima seed tempat
-    content init mengungguli trainable delta di video cold. Angka rata-rata ini
-    ditampilkan di samping angka seed tunggal supaya pembacanya tidak salah tangkap.
-    """
+    """Rata-rata 5 seed per delta_max dari results/all_runs*.json."""
     out = {}
     for path in sorted(RESULTS_DIR.glob("all_runs*.json")):
         data = json.loads(path.read_text(encoding="utf-8"))
@@ -166,9 +145,7 @@ def main() -> None:
         r_fp32 = rank_targets(model, test_loader, args.device, forbid_items=forbid_eval, amp=False)
         r_bf16 = rank_targets(model, test_loader, args.device, forbid_items=forbid_eval, amp=True)
 
-        # Ambang ketat: implementasi numpy harus menghasilkan peringkat yang sama
-        # dengan torch fp32. Selisih bf16 hanya dicatat, karena itu soal presisi
-        # autocast saat evaluasi eksperimen, bukan soal benar-salahnya kode.
+        # Peringkat numpy harus sama persis dengan torch fp32; selisih bf16 hanya dicatat.
         beda = int((r_np != r_fp32).sum())
         checks[name] = {
             "best_epoch": meta_fit["best_epoch"],
@@ -198,9 +175,7 @@ def main() -> None:
         })
     pd.DataFrame(rows).to_parquet(ASSETS / "katalog.parquet", index=False)
 
-    # Peringkat jawaban benar tiap model ikut disimpan, supaya aplikasi bisa
-    # menghitung rata-rata HR/NDCG untuk K berapa pun tanpa menjalankan ulang
-    # 511 forward pass setiap kali slider K digeser.
+    # Peringkat jawaban disimpan agar aplikasi bisa menghitung metrik untuk K berapa pun.
     users = pd.DataFrame({
         "user_id": splits.test_users,
         "riwayat": [list(map(int, s)) for s in splits.test_inputs],

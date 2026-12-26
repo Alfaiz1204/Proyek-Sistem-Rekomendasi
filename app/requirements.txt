@@ -1,9 +1,4 @@
-# Dependensi aplikasi Streamlit saja, untuk Streamlit Community Cloud.
-# Cloud membaca berkas ini lebih dulu daripada requirements.txt di akar repo,
-# karena letaknya sefolder dengan entrypoint app/streamlit_app.py.
-#
-# Sengaja tanpa torch: forward pass SASRec dijalankan dengan numpy di
-# rekomender.py, dari bobot yang diekspor src/export_app.py.
+# Dependensi aplikasi Streamlit. Tanpa torch: inferensi memakai numpy (rekomender.py).
 streamlit>=1.50
 numpy>=1.24
 pandas>=2.0

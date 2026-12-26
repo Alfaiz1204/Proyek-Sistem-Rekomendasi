@@ -1,10 +1,4 @@
-"""Sweep delta_max, replikasi Gambar 3 paper.
-
-Paper menemukan rentang 0.3-0.6 memberi trade-off terbaik: delta_max terlalu
-kecil membuat model tidak punya ruang beradaptasi dan metrik total turun,
-terlalu besar membuat embedding menjauh dari inisialisasi dan metrik cold turun.
-Apakah rentang itu bertahan di domain LMS adalah pertanyaan yang diuji di sini.
-"""
+"""Sweep delta_max untuk replikasi Gambar 3 paper."""
 from __future__ import annotations
 
 import argparse
@@ -32,8 +26,7 @@ def main() -> None:
     splits = get_splits(model_cfg.max_len)
     k = eval_cfg.top_k
 
-    # Gambar 3 memakai content init sebagai garis acuan horizontal. Dihitung
-    # sekali di sini supaya CSV-nya bisa langsung diplot tanpa menggabung file lain.
+    # Garis acuan Gambar 3: content init.
     ref_bar = bar(len(args.seeds), "acuan content_init", unit="run", position=0)
     ref_runs = []
     for seed in args.seeds:

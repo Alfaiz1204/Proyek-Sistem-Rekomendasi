@@ -1,13 +1,9 @@
-"""Gambar 3, 4, dan 5 dari CSV yang dihasilkan sweep_delta.py dan analysis.py.
-
-Hanya membaca berkas, tidak melatih apa pun, jadi aman dijalankan berulang
-sambil menyetel tampilannya.
-"""
+"""Gambar 3, 4, dan 5 dari CSV hasil sweep_delta.py dan analysis.py."""
 from __future__ import annotations
 
 import matplotlib
 
-matplotlib.use("Agg")  # tanpa jendela, langsung tulis PNG
+matplotlib.use("Agg")
 
 import matplotlib.pyplot as plt
 import pandas as pd
@@ -34,7 +30,7 @@ def fig3_delta_sweep(path):
         ax.set_title(title, fontsize=10, loc="left")
         ax.grid(alpha=0.3)
 
-    # Rentang yang direkomendasikan paper, supaya mudah dibandingkan.
+    # rentang delta_max yang direkomendasikan paper
     for ax in (ax_total, ax_cold):
         ax.axvspan(0.3, 0.6, color="black", alpha=0.06, lw=0)
     ax_cold.set_xlabel(r"$\delta_{max}$")
@@ -85,7 +81,7 @@ def fig5_gt_frequency(path):
                      fontsize=10, loc="left")
     ax_abs.legend(fontsize=8)
 
-    # Bucket cold tidak punya rasio: SASRec bernilai nol di situ.
+    # bucket cold tidak punya rasio karena SASRec = 0
     plot = rel.dropna(subset=["delta_rel"])
     for col, mode in (("content_init_rel", "content_init"), ("delta_rel", "delta")):
         ax_rel.plot(plot["bucket"], plot[col], marker="o",

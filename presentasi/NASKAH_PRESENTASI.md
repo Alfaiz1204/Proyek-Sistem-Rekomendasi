@@ -191,12 +191,12 @@ user-video.json ─► filter durasi ──┴─► urutkan per waktu ─► sp
 
 ## 10. Median tontonan cuma 5 detik
 
-Distribusi durasi tonton per (user, video):
+Distribusi durasi tonton atas 21,3 juta entri tontonan di `user-video.json`:
 
-| Durasi | Porsi interaksi |
+| Durasi | Porsi entri |
 |---|---|
-| ≤ 10 detik | **81,7%** |
-| ≤ 60 detik | 87,8% |
+| ≤ 10 detik | **91,0%** |
+| ≤ 60 detik | 93,9% |
 | median | **5 detik** |
 
 Lima detik dari video kuliah bukan menonton, itu salah klik.

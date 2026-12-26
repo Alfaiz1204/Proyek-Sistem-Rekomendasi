@@ -1,9 +1,5 @@
-"""Baseline Content-based KNN (paper 4.2.1).
-
-Tanpa training: vektor user adalah rata-rata embedding konten item di
-riwayatnya, lalu item diurutkan berdasarkan cosine similarity terhadap vektor
-itu. Kuat untuk item cold karena semua item punya konten, lemah untuk item warm
-karena sinyal kolaboratifnya diabaikan sama sekali.
+"""Baseline Content-based KNN (paper 4.2.1): cosine antara rata-rata konten riwayat
+dan tiap item, tanpa training.
 """
 from __future__ import annotations
 

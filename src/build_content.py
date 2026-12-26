@@ -1,20 +1,12 @@
-"""Embedding konten per video, dibangun dari course.json.
+"""Embedding konten per video dari course.json.
 
-Urutannya mengikuti paper Bagian 4.1.3: teks -> encoder E5 -> standardisasi
-per-komponen -> PCA ke 128 dimensi -> L2-normalize. Teks MOOCCubeX berbahasa
-Mandarin, jadi yang dipakai multilingual-E5, bukan E5 biasa.
-
-Format satu baris course.json:
-    {"id": "C_584313", "name": "...", "field": ["..."], "about": "...",
-     "resource": [{"titles": [...], "resource_id": "V_849", "chapter": "1.1.1"}, ...]}
+teks -> multilingual-E5 -> standardisasi -> PCA 128 dimensi -> L2-normalize (paper 4.1.3).
 """
 from __future__ import annotations
 
 import os
 
-# transformers otomatis mencoba mengimpor TensorFlow kalau terpasang. TF versi
-# lama di environment ini tidak kompatibel dengan numpy 2.x dan crash saat impor,
-# jadi backend dikunci ke PyTorch. Harus diset SEBELUM transformers diimpor.
+# Paksa transformers memakai PyTorch; harus diset sebelum transformers diimpor.
 os.environ.setdefault("USE_TF", "0")
 os.environ.setdefault("USE_TORCH", "1")
 os.environ.setdefault("TRANSFORMERS_NO_ADVISORY_WARNINGS", "1")
@@ -74,7 +66,7 @@ def build_texts(course_path: Path, keep_items: set[str] | None):
 
             for res in course.get("resource") or []:
                 vid = res.get("resource_id")
-                # resource bisa berupa video (V_) atau latihan (Ex_); hanya video dipakai.
+                # hanya video (V_), latihan (Ex_) dilewati
                 if not vid or not vid.startswith("V_") or vid in texts:
                     continue
                 if keep_items is not None and vid not in keep_items:
@@ -82,14 +74,9 @@ def build_texts(course_path: Path, keep_items: set[str] | None):
 
                 chapter = (res.get("chapter") or "").strip()
                 title = clean_titles(res.get("titles"))
-                # Urutan fieldnya menentukan. Deskripsi course (`about`) sama
-                # untuk semua video dalam satu course dan bisa 600+ karakter,
-                # jadi kalau ditaruh di depan, judul video yang justru
-                # membedakan antar item ikut terpotong batas token. Waktu
-                # dicoba begitu, 45% item punya kembaran dengan cosine
-                # similarity di atas 0,99 dan sinyal kontennya praktis mati.
+                # Judul video di depan agar tidak terpotong batas token.
                 about_short = about[:MAX_ABOUT_CHARS]
-                # Prefix "passage: " adalah format wajib E5 untuk sisi dokumen.
+                # "passage: " adalah prefix wajib E5 untuk dokumen.
                 texts[vid] = (
                     f"passage: 视频：{title}。章节：{chapter}。"
                     f"课程：{name}。领域：{fields}。简介：{about_short}"
@@ -112,7 +99,7 @@ def encode(texts: list[str], cfg, device: str) -> np.ndarray:
                         truncation=True, return_tensors="pt").to(device)
         out = model(**enc).last_hidden_state
 
-        # Average pooling bermasking, prosedur pooling resmi E5.
+        # mean pooling dengan attention mask, sesuai E5
         mask = enc["attention_mask"].unsqueeze(-1).bool()
         pooled = out.masked_fill(~mask, 0.0).sum(1) / enc["attention_mask"].sum(1, keepdim=True)
         vectors.append(F.normalize(pooled, dim=-1).float().cpu().numpy())
